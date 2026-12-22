@@ -162,3 +162,74 @@ interface TaintStore { isTainted(sessionId: string): Promise<boolean>; taint(ses
 
 No network calls, no database, no logging of raw secrets. Every function is deterministic given its inputs
 (except the injected judge), so the benchmark is reproducible.
+
+## Gateway contract (phase 2)
+
+`apps/gateway` is a Hono app (`@hono/node-server`) that wraps `Shield` from `@agentshield/core` and adds
+authentication, budgets, approvals and an audit log. `createApp(deps)` builds the app from injected
+dependencies so tests run without a network; `src/server.ts` wires real ones from env.
+
+### Configuration (env)
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `AGENTSHIELD_POLICY_PATH` | YAML policy file | `./policy.yaml` |
+| `AGENTSHIELD_AGENT_KEYS` | `agentId:key,agentId:key` agent API keys | required |
+| `AGENTSHIELD_ADMIN_KEY` | key for dashboard/admin routes | required |
+| `DATABASE_URL` | Postgres URL; when absent, PGlite (embedded) at `PGLITE_DIR` | - |
+| `PGLITE_DIR` | PGlite data dir; `memory://` for in-memory | `./.data/pglite` |
+| `REDIS_URL` | Redis for counters + taint; when absent, in-memory | - |
+| `PORT` | HTTP port | `8787` |
+
+Keys are compared in constant time. The agent identity comes from the API key, never from the request
+body, so one agent cannot pretend to be another. Request bodies over 1 MB are rejected (413).
+
+### Routes
+
+| Method + path | Auth | Purpose |
+| --- | --- | --- |
+| `GET /health` | none | liveness + db check |
+| `POST /v1/tool-calls/check` | agent | body `{sessionId, toolName, args, approvalId?}` -> `{eventId, decision, reasons, findings, score, args?, approvalId?}` |
+| `POST /v1/tool-results/scan` | agent | body `{sessionId, toolName, content, trust}` -> `{eventId, decision, content, reasons, findings, score, taintSession}` |
+| `GET /v1/approvals/:id` | agent (own) or admin | approval status |
+| `POST /v1/approvals/:id/decision` | admin | body `{decision: "approve" \| "reject", reviewer}` |
+| `GET /v1/approvals?status=pending` | admin | approval queue |
+| `GET /v1/events?limit=&before=` | admin | audit log, newest first, keyset pagination |
+| `GET /v1/stats?window=24h` | admin | counts by decision, top rule ids, p50/p95 latency |
+
+All bodies validated with Zod; errors are `{error: {code, message}}` with 400/401/403/404/409/413/429/503.
+
+### Budgets
+
+Before calling `Shield.checkToolCall`, the gateway increments per-agent counters (`calls_per_minute`,
+`calls_per_day` from the policy) in the counter store (Redis `INCR` + `EXPIRE` on fixed windows, or memory).
+Over budget -> HTTP 429 and an audit event with decision `block`, rule `BUDGET_EXCEEDED`. Counter store
+failure -> fail closed (503) unless the tool's risk is `low` and `fail_mode` is `open`.
+
+### Approvals (bound to exact arguments)
+
+When `checkToolCall` returns `require_approval`, the gateway stores an approval row with the redacted
+arguments (for the reviewer) and `args_hash` = SHA-256 of a canonical JSON of the raw arguments (sorted keys),
+status `pending`, `expires_at` = now + 15 min, and returns `approvalId`. The agent polls
+`GET /v1/approvals/:id`. After approval, the agent repeats the same check with `approvalId`; the gateway
+allows it only if the approval is `approved`, not expired, belongs to the same agent, session and tool, and the
+args hash matches; it then marks the approval `consumed` (single use, atomic `UPDATE ... WHERE status =
+'approved'`). Changed arguments need a new approval. Reviewer decisions only move `pending -> approved |
+rejected` (atomic); a second decision returns 409.
+
+### Audit log (Postgres, Drizzle)
+
+`events`: `id uuid pk`, `created_at timestamptz`, `agent_id`, `session_id`, `kind` (`tool_call` |
+`tool_result`), `tool_name`, `decision`, `score real`, `rule_ids text[]`, `reasons jsonb`, `findings jsonb`
+(messages and spans only, never raw content), `latency_ms real`, `approval_id uuid null`. Indexes on
+`(created_at desc, id)`, `(agent_id, created_at desc)`, `(decision, created_at desc)`.
+`approvals`: `id uuid pk`, `created_at`, `agent_id`, `session_id`, `tool_name`, `args_redacted jsonb`,
+`args_hash text`, `status` (`pending` | `approved` | `rejected` | `consumed` | `expired`), `reviewer`,
+`decided_at`, `expires_at`. Migrations are generated SQL files checked into `apps/gateway/drizzle/`.
+
+Raw tool arguments and raw tool output are never written to the database or logs.
+
+### Taint store
+
+Redis `SET taint:<sessionId> 1 EX 86400` or an in-memory map with the same TTL; both implement core's
+`TaintStore`.
