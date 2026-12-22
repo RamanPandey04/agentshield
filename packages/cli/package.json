@@ -1,0 +1,45 @@
+{
+  "name": "agentshield",
+  "version": "0.2.0",
+  "description": "AgentShield CLI: generate least-privilege policies for MCP servers, validate policies and scan text.",
+  "type": "module",
+  "bin": {
+    "agentshield": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "templates"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && node scripts/copy-templates.mjs",
+    "prepack": "pnpm build",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@agentshield/core": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "yaml": "^2.8.1"
+  },
+  "keywords": [
+    "ai-security",
+    "prompt-injection",
+    "mcp",
+    "guardrails",
+    "llm",
+    "agents"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/RamanPandey04/agentshield",
+    "directory": "packages/cli"
+  },
+  "homepage": "https://agentshield.trygrid.workers.dev",
+  "bugs": {
+    "url": "https://github.com/RamanPandey04/agentshield/issues"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  }
+}

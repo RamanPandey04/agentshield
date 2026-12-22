@@ -95,6 +95,7 @@ add `--judge llm --screen untrusted` with an OpenAI-compatible judge configured 
 | Path | What it is |
 | --- | --- |
 | [`packages/core`](packages/core) | Policy engine, detectors, redaction and the `Shield` decision engine (233 tests) |
+| [`packages/cli`](packages/cli) | `agentshield` CLI: discover MCP tools, generate/check policies, and scan text |
 | [`packages/judges`](packages/judges) | LLM judge, Prompt Guard client and cascade for any OpenAI-compatible API |
 | [`apps/gateway`](apps/gateway) | Hono HTTP gateway: auth, budgets, single-use approvals, audit log on Postgres or Cloudflare D1 |
 | [`apps/mcp-proxy`](apps/mcp-proxy) | Drop-in proxy that shields any MCP server's `tools/list` and `tools/call` |
@@ -104,6 +105,9 @@ add `--judge llm --screen untrusted` with an OpenAI-compatible judge configured 
 | [`examples/demo-agent`](examples/demo-agent) | Support agent with 18 scenarios, run unprotected vs shielded |
 
 ## Run it
+
+Get started in about five minutes with the [Quickstart](docs/QUICKSTART.md), which covers MCP hosts, in-process
+TypeScript, and the HTTP gateway. The [CLI guide](packages/cli/README.md) documents `init`, `check`, and `scan`.
 
 ```sh
 cp .env.example .env        # fill in random keys

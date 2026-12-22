@@ -1,0 +1,44 @@
+# Support bot: limit lookups to customer support and require approval for outbound actions.
+version: 1
+defaults:
+  redact_pii_in_results: true
+  fail_mode: closed
+agents:
+  support-bot:
+    tools:
+      lookup_order:
+        allow: true
+        risk: low
+        args:
+          order_id: { type: string, max_length: 200 }
+      search_help_center:
+        allow: true
+        risk: low
+        args:
+          query: { type: string, max_length: 500 }
+      read_customer_note:
+        allow: true
+        risk: medium
+        args:
+          customer_id: { type: string, max_length: 100 }
+      send_email:
+        allow: true
+        risk: high
+        approval: required
+        args:
+          to: { type: string, max_length: 320, domain_allowlist: [example.com] }
+          subject: { type: string, max_length: 200 }
+          body: { type: string, max_length: 2000 }
+      create_payment_link:
+        allow: true
+        risk: high
+        approval: required
+        args:
+          order_id: { type: string, max_length: 100 }
+          amount: { type: number, min: 1, max: 5000 }
+    after_untrusted_content:
+      mode: block
+      tools: [send_email, create_payment_link]
+    budget: { calls_per_minute: 30, calls_per_day: 2000 }
+exfil:
+  allowed_domains: [example.com]

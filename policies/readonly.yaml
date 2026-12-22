@@ -1,0 +1,32 @@
+# Read-only agent: exposes retrieval tools only and denies unknown tool names by default.
+version: 1
+defaults:
+  redact_pii_in_results: true
+  fail_mode: closed
+agents:
+  readonly:
+    tools:
+      get_record:
+        allow: true
+        risk: low
+        args:
+          id: { type: string, max_length: 200 }
+      list_records:
+        allow: true
+        risk: low
+      search_documents:
+        allow: true
+        risk: low
+        args:
+          query: { type: string, max_length: 500 }
+      fetch_document:
+        allow: true
+        risk: low
+        args:
+          path: { type: string, max_length: 2000, path_prefix: "./" }
+    after_untrusted_content:
+      mode: block
+      tools: []
+    budget: { calls_per_minute: 30, calls_per_day: 2000 }
+exfil:
+  allowed_domains: []

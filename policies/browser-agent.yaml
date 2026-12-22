@@ -1,0 +1,38 @@
+# Browser agent: search and fetch are read-only; form submissions and purchases need approval.
+version: 1
+defaults:
+  redact_pii_in_results: true
+  fail_mode: closed
+agents:
+  browser-agent:
+    tools:
+      search_web:
+        allow: true
+        risk: low
+        args:
+          query: { type: string, max_length: 500 }
+      fetch_url:
+        allow: true
+        risk: low
+        args:
+          url: { type: string, max_length: 2000, domain_allowlist: [example.com] }
+      submit_form:
+        allow: true
+        risk: high
+        approval: required
+        args:
+          url: { type: string, max_length: 2000, domain_allowlist: [example.com] }
+          form_data: { type: string, max_length: 2000 }
+      purchase_item:
+        allow: true
+        risk: high
+        approval: required
+        args:
+          item_id: { type: string, max_length: 100 }
+          amount: { type: number, min: 0, max: 1000 }
+    after_untrusted_content:
+      mode: block
+      tools: [submit_form, purchase_item]
+    budget: { calls_per_minute: 30, calls_per_day: 2000 }
+exfil:
+  allowed_domains: []
