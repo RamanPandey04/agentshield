@@ -1,0 +1,8 @@
+# Copy this file to .dev.vars and replace the placeholders with local values.
+AGENTSHIELD_JUDGE=none
+AGENTSHIELD_ADMIN_KEY=replace-with-a-local-admin-key
+AGENTSHIELD_AGENT_KEYS=support-bot:replace-with-a-local-agent-key
+GROQ_API_KEY=replace-with-a-groq-api-key-if-using-a-judge
+PLAYGROUND_DAILY_JUDGE_CAP=800
+TURNSTILE_SITE_KEY=
+TURNSTILE_SECRET_KEY=

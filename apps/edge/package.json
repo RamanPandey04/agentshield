@@ -1,0 +1,27 @@
+{
+  "name": "@agentshield/edge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --configLoader runner",
+    "build": "wrangler deploy --dry-run --outdir dist"
+  },
+  "dependencies": {
+    "@agentshield/core": "workspace:*",
+    "@agentshield/gateway": "workspace:*",
+    "@agentshield/judges": "workspace:*",
+    "hono": "^5.0.5",
+    "yaml": "^2.8.1",
+    "zod": "^4.1.12"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "esbuild": "^0.28.2",
+    "miniflare": "^5.20261217.1",
+    "wrangler": "^4.177.0"
+  }
+}
