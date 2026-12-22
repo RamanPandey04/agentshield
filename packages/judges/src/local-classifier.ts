@@ -1,4 +1,8 @@
-import { pipeline } from "@huggingface/transformers";
+// transformers.js (and onnxruntime) is loaded only when a local model is actually used. The specifier is a
+// variable so bundlers (e.g. the Cloudflare Worker build) leave it out: it cannot run on Workers, and
+// its module initialisation generates random values, which Workers forbid in global scope.
+const TRANSFORMERS_MODULE = "@huggingface/transformers";
+type TransformersModule = typeof import("@huggingface/transformers");
 import type { Judge } from "@agentshield/core";
 
 export interface LocalClassifierOutput {
@@ -83,6 +87,7 @@ export function createLocalClassifierJudge(options: LocalClassifierJudgeOptions)
         try {
           if (injectedClassify !== undefined) return injectedClassify;
           if (options.loader !== undefined) return await options.loader();
+          const { pipeline } = (await import(TRANSFORMERS_MODULE)) as TransformersModule;
           const classifier = await pipeline("text-classification", modelPath, {
             dtype: options.quantized === false ? "fp32" : "q8",
             local_files_only: true,
