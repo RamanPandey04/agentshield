@@ -1,7 +1,46 @@
 import type { TaintStore } from "@agentshield/core";
+import type { D1Database } from "@cloudflare/workers-types";
 
 export interface CounterStore {
   incr(key: string, ttlSeconds: number): Promise<number>;
+}
+
+/** D1 fixed-window counter. Expired rows restart at one and receive a fresh deadline. */
+export class D1CounterStore implements CounterStore {
+  constructor(private readonly database: D1Database, private readonly now: () => number = Date.now) {}
+
+  async incr(key: string, ttlSeconds: number): Promise<number> {
+    const current = this.now();
+    const expiresAt = current + Math.max(1, ttlSeconds) * 1000;
+    const row = await this.database.prepare(
+      "INSERT INTO counters(key, n, expires_at) VALUES (?, 1, ?) " +
+      "ON CONFLICT(key) DO UPDATE SET " +
+      "n = CASE WHEN counters.expires_at <= ? THEN 1 ELSE counters.n + 1 END, " +
+      "expires_at = CASE WHEN counters.expires_at <= ? THEN excluded.expires_at ELSE counters.expires_at END " +
+      "RETURNING n",
+    ).bind(key, expiresAt, current, current).first<{ n: number }>();
+    if (row === null) throw new Error("D1 counter increment did not return a value");
+    return row.n;
+  }
+}
+
+/** D1 session taints with the same one-day TTL as the Redis and memory stores. */
+export class D1TaintStore implements TaintStore {
+  constructor(private readonly database: D1Database, private readonly now: () => number = Date.now) {}
+
+  async isTainted(sessionId: string): Promise<boolean> {
+    const row = await this.database.prepare("SELECT session_id FROM taints WHERE session_id = ? AND expires_at > ? LIMIT 1")
+      .bind(sessionId, this.now()).first<{ session_id: string }>();
+    return row !== null;
+  }
+
+  async taint(sessionId: string): Promise<void> {
+    const expiresAt = this.now() + 86400_000;
+    await this.database.prepare(
+      "INSERT INTO taints(session_id, expires_at) VALUES (?, ?) " +
+      "ON CONFLICT(session_id) DO UPDATE SET expires_at = excluded.expires_at",
+    ).bind(sessionId, expiresAt).run();
+  }
 }
 
 interface CounterEntry {

@@ -39,7 +39,7 @@ describe("budgets and taint", () => {
   it("fails closed when budget storage fails for a high-risk tool", async () => {
     const context = await createContext();
     const policy = loadPolicy(policyYaml);
-    const app = createApp({ db: context.db, policy, shield: new Shield({ policy }), counters: { incr: async () => { throw new Error("redis down"); } }, agentKeys: new Map([["support-bot", agentKey], ["other-agent", otherAgentKey]]), adminKey, now: context.now });
+    const app = createApp({ store: context.store, policy, shield: new Shield({ policy }), counters: { incr: async () => { throw new Error("redis down"); } }, agentKeys: new Map([["support-bot", agentKey], ["other-agent", otherAgentKey]]), adminKey, now: context.now });
     const response = await app.request("/v1/tool-calls/check", { method: "POST", headers: agentHeaders(), body: JSON.stringify({ sessionId: "s", toolName: "create_payment_link", args: { amount_inr: 300 } }) });
     expect(response.status).toBe(503);
   });
@@ -47,7 +47,7 @@ describe("budgets and taint", () => {
   it("fails open for a low-risk tool when policy allows it", async () => {
     const context = await createContext();
     const policy = loadPolicy(`version: 1\ndefaults: { redact_pii_in_results: true, fail_mode: open }\nagents:\n  support-bot:\n    tools:\n      lookup_order: { allow: true, risk: low }\n    budget: { calls_per_minute: 1 }`);
-    const app = createApp({ db: context.db, policy, shield: new Shield({ policy }), counters: { incr: async () => { throw new Error("redis down"); } }, agentKeys: new Map([["support-bot", agentKey]]), adminKey, now: context.now });
+    const app = createApp({ store: context.store, policy, shield: new Shield({ policy }), counters: { incr: async () => { throw new Error("redis down"); } }, agentKeys: new Map([["support-bot", agentKey]]), adminKey, now: context.now });
     const response = await app.request("/v1/tool-calls/check", { method: "POST", headers: agentHeaders(), body: JSON.stringify({ sessionId: "s", toolName: "lookup_order", args: {} }) });
     expect(response.status).toBe(200);
     expect((await jsonResponse(response)).decision).toBe("allow");

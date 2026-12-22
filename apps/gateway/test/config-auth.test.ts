@@ -37,10 +37,10 @@ describe("configuration and key authentication", () => {
     expect(() => loadConfig({ AGENTSHIELD_AGENT_KEYS: `bot:${agentKey}`, AGENTSHIELD_ADMIN_KEY: "short" })).toThrow(/AGENTSHIELD_ADMIN_KEY/u);
   });
 
-  it("identifies an agent only from its matching API key", () => {
+  it("identifies an agent only from its matching API key", async () => {
     const agents = new Map([["support-bot", agentKey]]);
-    expect(authenticateKey(agentKey, agents, adminKey)).toEqual({ kind: "agent", agentId: "support-bot" });
-    expect(authenticateKey("invalid-key", agents, adminKey)).toEqual({ kind: "invalid" });
+    await expect(authenticateKey(agentKey, agents, adminKey)).resolves.toEqual({ kind: "agent", agentId: "support-bot" });
+    await expect(authenticateKey("invalid-key", agents, adminKey)).resolves.toEqual({ kind: "invalid" });
   });
 
   it("returns 401 for missing agent credentials", async () => {

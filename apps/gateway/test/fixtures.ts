@@ -4,6 +4,8 @@ import { createApp } from "../src/app.js";
 import type { GatewayDb } from "../src/db/client.js";
 import { closeDb, createDb } from "../src/db/client.js";
 import { migrateDb } from "../src/db/migrate.js";
+import { PgStore } from "../src/store/pg.js";
+import type { GatewayStore } from "../src/store/types.js";
 import { MemoryCounterStore, MemoryTaintStoreWithTtl } from "../src/stores.js";
 
 export const agentKey = "agent-key-0123456789abcdefghijkl";
@@ -43,6 +45,7 @@ agents:
 
 export interface TestContext {
   db: GatewayDb;
+  store: GatewayStore;
   app: ReturnType<typeof createApp>;
   setNow(value: Date): void;
   now(): Date;
@@ -65,9 +68,10 @@ afterEach(async () => {
 export async function createContext(options: { policy?: string; now?: Date } = {}): Promise<TestContext> {
   if (currentDb === undefined) throw new Error("Test database has not been initialized");
   let currentTime = options.now ?? new Date();
+  const store = new PgStore(currentDb);
   const now = (): Date => new Date(currentTime.getTime());
   const app = createApp({
-    db: currentDb,
+    store,
     policy: loadPolicy(options.policy ?? policyYaml),
     shield: new Shield({ policy: loadPolicy(options.policy ?? policyYaml), taint: new MemoryTaintStoreWithTtl(() => now().getTime()) }),
     counters: new MemoryCounterStore(() => now().getTime()),
@@ -75,7 +79,7 @@ export async function createContext(options: { policy?: string; now?: Date } = {
     adminKey,
     now,
   });
-  return { db: currentDb, app, setNow: (value) => { currentTime = value; }, now };
+  return { db: currentDb, store, app, setNow: (value) => { currentTime = value; }, now };
 }
 
 export function agentHeaders(key = agentKey): HeadersInit {

@@ -13,9 +13,9 @@ export const events = pgTable("events", {
   toolName: text("tool_name").notNull(),
   decision: eventDecision("decision").notNull(),
   score: real("score").notNull(),
-  ruleIds: text("rule_ids").array().notNull(),
-  reasons: jsonb("reasons").notNull(),
-  findings: jsonb("findings").notNull(),
+  ruleIds: text("rule_ids").array().notNull().$type<string[]>(),
+  reasons: jsonb("reasons").notNull().$type<string[]>(),
+  findings: jsonb("findings").notNull().$type<unknown[]>(),
   latencyMs: real("latency_ms").notNull(),
   approvalId: uuid("approval_id"),
 }, (table) => [

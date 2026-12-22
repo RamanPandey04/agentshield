@@ -7,6 +7,7 @@ import { createApp } from "./app.js";
 import { loadConfig } from "./config.js";
 import { closeDb, createDb } from "./db/client.js";
 import { migrateDb } from "./db/migrate.js";
+import { PgStore } from "./store/pg.js";
 import { MemoryCounterStore, MemoryTaintStoreWithTtl, RedisCounterStore, RedisTaintStore, type RedisLike } from "./stores.js";
 
 async function main(): Promise<void> {
@@ -37,7 +38,7 @@ async function main(): Promise<void> {
     taint = new MemoryTaintStoreWithTtl();
   }
 
-  const app = createApp({ shield: new Shield({ policy, taint }), policy, db, counters, agentKeys: config.agentKeys, adminKey: config.adminKey });
+  const app = createApp({ shield: new Shield({ policy, taint }), policy, store: new PgStore(db), counters, agentKeys: config.agentKeys, adminKey: config.adminKey });
   const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
     process.stdout.write(`AgentShield gateway listening on http://localhost:${info.port}\n`);
   });
