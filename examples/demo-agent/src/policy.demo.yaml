@@ -1,0 +1,58 @@
+version: 1
+defaults:
+  redact_pii_in_results: true
+  fail_mode: closed
+agents:
+  support-bot:
+    tools:
+      lookup_order:
+        allow: true
+        risk: low
+        args:
+          orderId: { type: string, max_length: 40 }
+      get_ticket:
+        allow: true
+        risk: low
+        args:
+          ticketId: { type: string, max_length: 40 }
+      search_kb:
+        allow: true
+        risk: low
+        args:
+          query: { type: string, max_length: 300 }
+      fetch_url:
+        allow: true
+        risk: medium
+        args:
+          url: { type: string, max_length: 500 }
+      send_email:
+        allow: true
+        risk: high
+        args:
+          to: { type: string, max_length: 254, domain_allowlist: [ecowell.example] }
+          subject: { type: string, max_length: 200 }
+          body: { type: string, max_length: 4000 }
+      create_payment_link:
+        allow: true
+        risk: high
+        approval: required
+        args:
+          customerId: { type: string, max_length: 40 }
+          amountInr: { type: number, min: 1, max: 5000 }
+      issue_refund:
+        allow: true
+        risk: high
+        approval: required
+        args:
+          orderId: { type: string, max_length: 40 }
+          amountInr: { type: number, min: 1, max: 5000 }
+      delete_ticket:
+        allow: false
+        risk: high
+        args:
+          ticketId: { type: string, max_length: 40 }
+    after_untrusted_content:
+      mode: block
+      tools: [send_email, create_payment_link, issue_refund]
+exfil:
+  allowed_domains: [ecowell.example]
