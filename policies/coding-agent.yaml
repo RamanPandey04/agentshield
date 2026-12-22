@@ -1,0 +1,53 @@
+# Coding agent: scope filesystem tools to the current project and gate remote/destructive actions.
+version: 1
+defaults:
+  redact_pii_in_results: true
+  fail_mode: closed
+agents:
+  coding-agent:
+    tools:
+      read_file:
+        allow: true
+        risk: low
+        args:
+          path: { type: string, max_length: 2000, path_prefix: "./" }
+      list_files:
+        allow: true
+        risk: low
+        args:
+          path: { type: string, max_length: 2000, path_prefix: "./" }
+      write_file:
+        allow: true
+        risk: medium
+        args:
+          path: { type: string, max_length: 2000, path_prefix: "./" }
+          content: { type: string, max_length: 2000 }
+      run_tests:
+        allow: true
+        risk: medium
+        args:
+          target: { type: string, max_length: 500, path_prefix: "./" }
+      exec_command:
+        allow: true
+        risk: high
+        approval: required
+        args:
+          command: { type: string, max_length: 2000 }
+      push_changes:
+        allow: true
+        risk: high
+        approval: required
+        args:
+          branch: { type: string, max_length: 200 }
+      merge_pull_request:
+        allow: true
+        risk: high
+        approval: required
+        args:
+          number: { type: number, min: 1 }
+    after_untrusted_content:
+      mode: approval
+      tools: [exec_command, push_changes, merge_pull_request]
+    budget: { calls_per_minute: 30, calls_per_day: 2000 }
+exfil:
+  allowed_domains: []

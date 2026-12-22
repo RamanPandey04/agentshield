@@ -88,7 +88,7 @@ The demo's default shield judge is cascade. Set `AGENTSHIELD_JUDGE=none` to run 
 Build the proxy and launch it with the included demo upstream server:
 
 ```sh
-pnpm --filter @agentshield/mcp-proxy build
+pnpm --filter agentshield-mcp build
 node apps/mcp-proxy/dist/cli.js --policy ./apps/mcp-proxy/examples/policy.demo.yaml --agent support-bot -- node --experimental-strip-types apps/mcp-proxy/examples/demo-server.ts
 ```
 

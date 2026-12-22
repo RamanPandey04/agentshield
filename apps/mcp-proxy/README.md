@@ -21,7 +21,7 @@ The proxy advertises only the MCP tools capability. It forwards `tools/list` aft
 Build the workspace package, then run:
 
 ```sh
-pnpm --filter @agentshield/mcp-proxy build
+pnpm --filter agentshield-mcp build
 node apps/mcp-proxy/dist/cli.js \
   --policy ./apps/mcp-proxy/examples/policy.demo.yaml \
   --agent support-bot \
