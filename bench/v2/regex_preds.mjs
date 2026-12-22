@@ -12,6 +12,7 @@ const sets = {
   "v2-test": load(path.join(root, "bench/v2/data/cases-v2.jsonl")).filter((r) => r.split === "test"),
   "v1-test": load(path.join(root, "bench/data/cases.jsonl")).filter((r) => r.split === "test"),
   deepset: load(path.join(root, "bench/v2/data/external-deepset-test.jsonl")),
+  freeform: load(path.join(root, "bench/v2/data/freeform-test.jsonl")),
 };
 const out = { detector: "regex", model: "AgentShield heuristics", sets: {} };
 for (const [name, rows] of Object.entries(sets)) {

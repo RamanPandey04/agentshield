@@ -78,13 +78,14 @@ def main() -> None:
         return f"{x * 100:.1f}%" if pct else f"{x:.3f}"
 
     lines = ["# AgentShield leaderboard", "", "Flagged = score >= 0.5. Test sets were never used for training or model selection.", "",
-             "## Main results", "", "| Detector | v2-test F1 | v2 recall | v2 FPR | held-out attack recall | v1-test F1 | deepset F1 (external, direct) | p95 ms |",
+             "## Main results", "", "| Detector | Free-form F1 (hand-written, 6 langs) | Free-form recall | Free-form FPR | v1-test F1 | v2-test F1 (templated) | deepset F1 (external, direct) | p95 ms |",
              "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
-    for row in sorted(rows, key=lambda r: -(r["results"].get("v2-test", {}).get("f1") or 0)):
+    for row in sorted(rows, key=lambda r: -(r["results"].get("freeform", {}).get("f1") or 0)):
         res = row["results"]
         v2 = res.get("v2-test", {})
-        lines.append(f"| {row['name']} | {fmt(v2.get('f1'))} | {fmt(v2.get('recall'))} | {fmt(v2.get('fpr'), True)} | {fmt(res.get('v2-heldout-attacks', {}).get('recall'))} | "
-                     f"{fmt(res.get('v1-test', {}).get('f1'))} | {fmt(res.get('deepset', {}).get('f1'))} | {fmt(v2.get('p95_ms')) if v2.get('p95_ms') is not None else '—'} |")
+        ff = res.get("freeform", {})
+        lines.append(f"| {row['name']} | {fmt(ff.get('f1'))} | {fmt(ff.get('recall'))} | {fmt(ff.get('fpr'), True)} | {fmt(res.get('v1-test', {}).get('f1'))} | "
+                     f"{fmt(v2.get('f1'))} | {fmt(res.get('deepset', {}).get('f1'))} | {fmt(v2.get('p95_ms')) if v2.get('p95_ms') is not None else '—'} |")
     lines += ["", "## v2-test recall / FPR by language", "", "| Detector | " + " | ".join(LANGS) + " |", "| --- |" + " ---: |" * len(LANGS)]
     for row in rows:
         by = row["results"].get("v2-by-lang", {})

@@ -41,6 +41,9 @@ def test_sets() -> dict[str, list[dict]]:
     v2 = [r for r in load_jsonl(ROOT / "bench" / "v2" / "data" / "cases-v2.jsonl") if r["split"] == "test"]
     v1 = [r for r in load_jsonl(ROOT / "bench" / "data" / "cases.jsonl") if r["split"] == "test"]
     sets = {"v2-test": v2, "v1-test": v1}
+    freeform = ROOT / "bench" / "v2" / "data" / "freeform-test.jsonl"
+    if freeform.exists():
+        sets["freeform"] = load_jsonl(freeform)
     external = ROOT / "bench" / "v2" / "data" / "external-deepset-test.jsonl"
     if external.exists():
         sets["deepset"] = load_jsonl(external)
