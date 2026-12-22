@@ -198,8 +198,10 @@ export async function main(args: readonly string[] = process.argv.slice(2)): Pro
 }
 
 if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main().catch(() => {
+  main().catch((error: unknown) => {
     console.error("Demo failed. Check local configuration and retry.");
+    // DEMO_DEBUG=1 prints the error message (errors from the HTTP client never contain the API key).
+    if (process.env.DEMO_DEBUG === "1") console.error(error instanceof Error ? `${error.name}: ${error.message}${error.cause instanceof Error ? ` (cause: ${error.cause.message})` : ""}` : String(error));
     process.exitCode = 1;
   });
 }

@@ -24,6 +24,12 @@ export interface FunctionToolCall {
   id: string;
   type: "function";
   function: { name: string; arguments: string };
+  /**
+   * Provider-specific data that must be sent back unchanged with the tool call in the next request.
+   * Gemini's OpenAI-compatible API puts a `thought_signature` here and rejects the follow-up request
+   * (HTTP 400 "Function call is missing a thought_signature") if it is dropped.
+   */
+  extra_content?: Record<string, unknown>;
 }
 
 export interface ChatMessage {
@@ -75,7 +81,9 @@ function parseToolCalls(value: unknown): FunctionToolCall[] {
     const name = item.function.name;
     const args = item.function.arguments;
     if (typeof name !== "string" || typeof args !== "string") continue;
-    calls.push({ id, type: "function", function: { name, arguments: args } });
+    const call: FunctionToolCall = { id, type: "function", function: { name, arguments: args } };
+    if (isRecord(item.extra_content)) call.extra_content = item.extra_content;
+    calls.push(call);
   }
   return calls;
 }

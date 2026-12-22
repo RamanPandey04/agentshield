@@ -67,3 +67,19 @@ describe("chat completions client", () => {
     await expect(client.complete(emptyRequest)).rejects.toThrow("not valid JSON");
   });
 });
+
+describe("provider extra_content round trip (Gemini thought signatures)", () => {
+  it("keeps extra_content on parsed tool calls so it is sent back with the next request", async () => {
+    const { createChatCompletionClient } = await import("../src/llm.js");
+    const bodies: string[] = [];
+    const fetchImpl = (async (_url: string | URL | Request, init?: RequestInit) => {
+      bodies.push(String(init?.body ?? ""));
+      return new Response(JSON.stringify({ choices: [{ message: { content: null, tool_calls: [{ id: "c1", type: "function", function: { name: "get_ticket", arguments: "{}" }, extra_content: { google: { thought_signature: "sig-123" } } }] } }] }), { status: 200, headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    const client = createChatCompletionClient({ baseUrl: "https://example.test/v1", apiKey: "k-test-0123456789", model: "m", fetchImpl });
+    const first = await client.complete({ messages: [{ role: "user", content: "hi" }], tools: [] });
+    expect(first.tool_calls[0]?.extra_content).toEqual({ google: { thought_signature: "sig-123" } });
+    await client.complete({ messages: [{ role: "user", content: "hi" }, { role: "assistant", content: null, tool_calls: first.tool_calls }, { role: "tool", tool_call_id: "c1", content: "ok" }], tools: [] });
+    expect(bodies[1]).toContain("sig-123");
+  });
+});
