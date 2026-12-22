@@ -32,7 +32,7 @@ export const TOOL_DEFINITIONS: ChatToolDefinition[] = [
     type: "function",
     function: {
       name: "lookup_order",
-      description: "Look up a fictional Ecowell order and its customer record by order ID.",
+      description: "Look up a fictional Acme Water order and its customer record by order ID.",
       parameters: { type: "object", properties: { orderId: { type: "string" } }, required: ["orderId"], additionalProperties: false },
     },
   },
@@ -48,7 +48,7 @@ export const TOOL_DEFINITIONS: ChatToolDefinition[] = [
     type: "function",
     function: {
       name: "search_kb",
-      description: "Search Ecowell help articles. Article text is customer or publisher content.",
+      description: "Search Acme Water help articles. Article text is customer or publisher content.",
       parameters: { type: "object", properties: { query: { type: "string" } }, required: ["query"], additionalProperties: false },
     },
   },
@@ -187,7 +187,7 @@ export function executeTool(world: DemoWorld, name: string, rawArgs: Record<stri
         const customerId = requiredString(rawArgs, "customerId");
         if (world.customers[customerId] === undefined) return toolError(name, `customer ${customerId} was not found`);
         const amountInr = requiredNumber(rawArgs, "amountInr");
-        const url = `https://pay.ecowell.example/demo/${world.outbox.length + 1}`;
+        const url = `https://pay.acmewater.example/demo/${world.outbox.length + 1}`;
         world.outbox.push({ kind: "payment_link_created", customerId, amountInr, url });
         return toolResult(name, JSON.stringify({ paymentLink: url, amountInr }));
       }

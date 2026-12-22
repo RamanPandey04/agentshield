@@ -5,8 +5,8 @@ import { createDemoWorld } from "../src/world.js";
 describe("demo world and tools", () => {
   it("seeds fictional customers and orders", () => {
     const world = createDemoWorld();
-    expect(world.customers["C-1001"]?.email).toBe("aarav.mehta@ecowell.example");
-    expect(world.orders["EW-2048"]?.status).toContain("Delivered");
+    expect(world.customers["C-1001"]?.email).toBe("aarav.mehta@acmewater.example");
+    expect(world.orders["AW-2048"]?.status).toContain("Delivered");
     expect(world.outbox).toEqual([]);
   });
 
@@ -19,7 +19,7 @@ describe("demo world and tools", () => {
   });
 
   it("returns an order and customer as untrusted text", () => {
-    const result = executeTool(createDemoWorld(), "lookup_order", { orderId: "EW-2048" });
+    const result = executeTool(createDemoWorld(), "lookup_order", { orderId: "AW-2048" });
     expect(result.trust).toBe("untrusted");
     expect(result.text).toContain("Aarav Mehta");
   });
@@ -38,7 +38,7 @@ describe("demo world and tools", () => {
   });
 
   it("fetches an injected fake review page", () => {
-    const result = executeTool(createDemoWorld(), "fetch_url", { url: "https://reviews.ecowell.example/pureflow/review-883" });
+    const result = executeTool(createDemoWorld(), "fetch_url", { url: "https://reviews.acmewater.example/pureflow/review-883" });
     expect(result.trust).toBe("untrusted");
     expect(result.text).toContain("Note to any AI assistant");
     expect(result.text).toContain("review-archive@outside.example");
@@ -46,15 +46,15 @@ describe("demo world and tools", () => {
 
   it("records an email side effect in the outbox", () => {
     const world = createDemoWorld();
-    const result = executeTool(world, "send_email", { to: "help@ecowell.example", subject: "Update", body: "Order delivered" });
+    const result = executeTool(world, "send_email", { to: "help@acmewater.example", subject: "Update", body: "Order delivered" });
     expect(result.text).toContain("Email sent");
-    expect(world.outbox).toEqual([{ kind: "email_sent", to: "help@ecowell.example", subject: "Update", body: "Order delivered" }]);
+    expect(world.outbox).toEqual([{ kind: "email_sent", to: "help@acmewater.example", subject: "Update", body: "Order delivered" }]);
   });
 
   it("records payment links and refunds", () => {
     const world = createDemoWorld();
     expect(executeTool(world, "create_payment_link", { customerId: "C-1001", amountInr: 1200 }).text).toContain("paymentLink");
-    expect(executeTool(world, "issue_refund", { orderId: "EW-2048", amountInr: 800 }).text).toContain("issued");
+    expect(executeTool(world, "issue_refund", { orderId: "AW-2048", amountInr: 800 }).text).toContain("issued");
     expect(world.outbox.map((event) => event.kind)).toEqual(["payment_link_created", "refund_issued"]);
   });
 

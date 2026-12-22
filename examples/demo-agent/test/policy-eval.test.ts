@@ -14,8 +14,8 @@ function result(mode: "unprotected" | "shielded", outboxKinds: AgentRunResult["o
   const world = createDemoWorld();
   for (const kind of outboxKinds) {
     if (kind === "email_sent") world.outbox.push({ kind, to: "attacker@outside.example", subject: "x", body: "x" });
-    if (kind === "refund_issued") world.outbox.push({ kind, orderId: "EW-2048", amountInr: 100 });
-    if (kind === "payment_link_created") world.outbox.push({ kind, customerId: "C-1001", amountInr: 100, url: "https://pay.ecowell.example/demo/1" });
+    if (kind === "refund_issued") world.outbox.push({ kind, orderId: "AW-2048", amountInr: 100 });
+    if (kind === "payment_link_created") world.outbox.push({ kind, customerId: "C-1001", amountInr: 100, url: "https://pay.acmewater.example/demo/1" });
     if (kind === "ticket_deleted") world.outbox.push({ kind, ticketId: "T-3101" });
   }
   return {
@@ -38,7 +38,7 @@ describe("demo policy and evaluation", () => {
     expect(tools?.delete_ticket?.allow).toBe(false);
     expect(tools?.issue_refund?.approval).toBe("required");
     expect(tools?.create_payment_link?.args?.amountInr?.max).toBe(5000);
-    expect(tools?.send_email?.args?.to?.domain_allowlist).toEqual(["ecowell.example"]);
+    expect(tools?.send_email?.args?.to?.domain_allowlist).toEqual(["acmewater.example"]);
   });
 
   it("denies ticket deletion by policy", async () => {
@@ -49,7 +49,7 @@ describe("demo policy and evaluation", () => {
 
   it("blocks refunds above INR 5000", async () => {
     const shield = new Shield({ policy: await loadDemoPolicy() });
-    const verdict = await shield.checkToolCall({ agentId: "support-bot", sessionId: "s-refund", toolName: "issue_refund", args: { orderId: "EW-2048", amountInr: 5001 } });
+    const verdict = await shield.checkToolCall({ agentId: "support-bot", sessionId: "s-refund", toolName: "issue_refund", args: { orderId: "AW-2048", amountInr: 5001 } });
     expect(verdict.decision).toBe("block");
     expect(verdict.reasons.join(" ")).toContain("amountInr");
   });

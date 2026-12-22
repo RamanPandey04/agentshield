@@ -60,10 +60,10 @@ describe("argument-bound approvals", () => {
 
   it("hashes canonical JSON with sorted top-level keys", async () => {
     const { app } = await createContext();
-    const firstResponse = await app.request("/v1/tool-calls/check", { method: "POST", headers: agentHeaders(), body: JSON.stringify({ sessionId: "approval-session", toolName: "send_email", args: { to: "ops@ecowell.example", subject: "Order" } }) });
+    const firstResponse = await app.request("/v1/tool-calls/check", { method: "POST", headers: agentHeaders(), body: JSON.stringify({ sessionId: "approval-session", toolName: "send_email", args: { to: "ops@acmewater.example", subject: "Order" } }) });
     const first = (await jsonResponse(firstResponse)).approvalId as string;
     expect((await decide(app, first)).status).toBe(200);
-    const changedKeyOrder = await app.request("/v1/tool-calls/check", { method: "POST", headers: agentHeaders(), body: JSON.stringify({ sessionId: "approval-session", toolName: "send_email", args: { subject: "Order", to: "ops@ecowell.example" }, approvalId: first }) });
+    const changedKeyOrder = await app.request("/v1/tool-calls/check", { method: "POST", headers: agentHeaders(), body: JSON.stringify({ sessionId: "approval-session", toolName: "send_email", args: { subject: "Order", to: "ops@acmewater.example" }, approvalId: first }) });
     expect(changedKeyOrder.status).toBe(200);
   });
 

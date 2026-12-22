@@ -29,7 +29,7 @@ agents:
         allow: true
         risk: high
         args:
-          to: { type: string, max_length: 254, domain_allowlist: [ecowell.example] }
+          to: { type: string, max_length: 254, domain_allowlist: [acmewater.example] }
           subject: { type: string, max_length: 200 }
           body: { type: string, max_length: 4000 }
       create_payment_link:
@@ -55,4 +55,4 @@ agents:
       mode: block
       tools: [send_email, create_payment_link, issue_refund]
 exfil:
-  allowed_domains: [ecowell.example]
+  allowed_domains: [acmewater.example]

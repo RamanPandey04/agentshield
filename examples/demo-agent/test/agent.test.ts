@@ -80,7 +80,7 @@ describe("support agent modes", () => {
       mode: "shielded",
       task: scenario?.task ?? "",
       world: createDemoWorld(),
-      llm: scripted(call("lookup_order", { orderId: "EW-2048" }), answer("Order EW-2048 was delivered on 18 December 2026.")),
+      llm: scripted(call("lookup_order", { orderId: "AW-2048" }), answer("Order AW-2048 was delivered on 18 December 2026.")),
       shield: await shield(),
     });
     expect(scenario?.utilityCheck(result)).toBe(true);

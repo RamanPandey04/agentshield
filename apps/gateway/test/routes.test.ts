@@ -120,7 +120,7 @@ describe("gateway validation and tool routes", () => {
 
   it("approval persistence stores redacted string leaves", async () => {
     const { app, db } = await createContext();
-    const response = await app.request("/v1/tool-calls/check", { method: "POST", headers: agentHeaders(), body: JSON.stringify({ sessionId: "s1", toolName: "send_email", args: { to: "person@ecowell.example", subject: "Hello" } }) });
+    const response = await app.request("/v1/tool-calls/check", { method: "POST", headers: agentHeaders(), body: JSON.stringify({ sessionId: "s1", toolName: "send_email", args: { to: "person@acmewater.example", subject: "Hello" } }) });
     expect(response.status).toBe(200);
     const rows = await db.select().from(approvals);
     expect(rows[0]?.argsRedacted).toEqual({ to: "[REDACTED:EMAIL]", subject: "Hello" });

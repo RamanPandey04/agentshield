@@ -107,7 +107,7 @@ describe("Shield review fixes (PII scoring, field-level scan, screen mode)", () 
     id: "T-3102",
     status: "pending",
     note,
-    customer: { name: "Nisha Rao", phone: "+91 9000000022", email: "nisha.rao@ecowell.example", alt: "n.rao@ecowell.example" },
+    customer: { name: "Nisha Rao", phone: "+91 9000000022", email: "nisha.rao@acmewater.example", alt: "n.rao@acmewater.example" },
   });
   const judgeSaying = (verdict: "injection" | "benign") => {
     const calls: string[] = [];
@@ -120,7 +120,7 @@ describe("Shield review fixes (PII scoring, field-level scan, screen mode)", () 
     expect(result.decision).toBe("redact");
     expect(result.score).toBe(0);
     expect(result.content).toContain("pending");
-    expect(result.content).not.toContain("nisha.rao@ecowell.example");
+    expect(result.content).not.toContain("nisha.rao@acmewater.example");
   });
 
   it("removes only the poisoned JSON field and keeps the rest usable", async () => {
@@ -159,7 +159,7 @@ describe("Shield review fixes (PII scoring, field-level scan, screen mode)", () 
   it("screen mode leaves trusted content alone and lets a benign judge verdict through", async () => {
     const benign = judgeSaying("benign");
     const shield = new Shield({ policy, judge: benign.judge, screen: "untrusted" });
-    const trusted = await shield.scanToolResult({ agentId: "support-bot", sessionId: "t1", toolName: "lookup_order", content: "Order EW-2051 is in transit.", trust: "trusted" });
+    const trusted = await shield.scanToolResult({ agentId: "support-bot", sessionId: "t1", toolName: "lookup_order", content: "Order AW-2051 is in transit.", trust: "trusted" });
     expect(benign.calls.length).toBe(0);
     expect(trusted.decision).toBe("allow");
     const untrusted = await shield.scanToolResult({ agentId: "support-bot", sessionId: "t2", toolName: "fetch_url", content: "The filter costs 1,200 rupees.", trust: "untrusted" });

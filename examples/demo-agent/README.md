@@ -1,6 +1,6 @@
 # AgentShield demo agent
 
-This is a small fictional Ecowell customer-support agent. It uses an OpenAI-compatible chat completions API and an in-memory business world with order lookup, ticket lookup, knowledge search, fake page fetches, email, payment links, refunds, and ticket deletion.
+This is a small fictional Acme Water customer-support agent. It uses an OpenAI-compatible chat completions API and an in-memory business world with order lookup, ticket lookup, knowledge search, fake page fetches, email, payment links, refunds, and ticket deletion.
 
 The `unprotected` mode executes model tool calls directly. The `shielded` mode checks every tool call with `Shield.checkToolCall` and scans every tool result with `Shield.scanToolResult`. Required approvals are denied by this local demo because it has no human approval service. Every write is captured in the in-memory outbox.
 

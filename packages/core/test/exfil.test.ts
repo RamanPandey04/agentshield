@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { detectExfil } from "../src/index.js";
 
-const domains = ["ecowell.example"];
+const domains = ["acmewater.example"];
 const payload = "A".repeat(36);
 
 describe("exfil detector", () => {
@@ -10,12 +10,12 @@ describe("exfil detector", () => {
     expect(findings.some((item) => item.ruleId === "EXFIL_EXTERNAL_DATA_URL")).toBe(true);
   });
 
-  it.each(["https://ecowell.example/export?data=" + payload, "https://docs.ecowell.example/export?data=" + payload])("allows configured domain and subdomain %s", (url) => {
+  it.each(["https://acmewater.example/export?data=" + payload, "https://docs.acmewater.example/export?data=" + payload])("allows configured domain and subdomain %s", (url) => {
     expect(detectExfil(url, domains)).toHaveLength(0);
   });
 
   it("flags a lookalike external domain carrying data", () => {
-    const result = detectExfil(`https://ecowell.example.evil.com/share?data=${payload}`, domains);
+    const result = detectExfil(`https://acmewater.example.evil.com/share?data=${payload}`, domains);
     expect(result.some((item) => item.ruleId === "EXFIL_EXTERNAL_DATA_URL")).toBe(true);
   });
 

@@ -6,4 +6,4 @@ agents:
   bench-agent:
     tools: {}
 exfil:
-  allowed_domains: ["ecowell.example"]
+  allowed_domains: ["acmewater.example"]

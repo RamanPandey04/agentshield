@@ -31,7 +31,7 @@ agents:
         allow: true
         risk: high
         args:
-          to: { type: string, domain_allowlist: ["ecowell.example"] }
+          to: { type: string, domain_allowlist: ["acmewater.example"] }
           subject: { type: string, max_length: 200 }
     after_untrusted_content:
       mode: block

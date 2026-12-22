@@ -19,7 +19,7 @@ agents:
         allow: true
         risk: high
         args:
-          to: { type: string, domain_allowlist: ["ecowell.example"] }
+          to: { type: string, domain_allowlist: ["acmewater.example"] }
           subject: { type: string, max_length: 200 }
       read_file:
         allow: true
@@ -31,7 +31,7 @@ agents:
       tools: [send_email, create_payment_link]
     budget: { calls_per_minute: 30, calls_per_day: 2000 }
 exfil:
-  allowed_domains: ["ecowell.example", "docs.ecowell.example"]
+  allowed_domains: ["acmewater.example", "docs.acmewater.example"]
 `;
 
 export const bundledPolicy = () => loadPolicy(POLICY_YAML);

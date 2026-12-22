@@ -105,7 +105,7 @@ describe("email at the end of a sentence (review fix)", () => {
   it.each([
     ["Please contact alice@example.com.", "Please contact [REDACTED:EMAIL]."],
     ["Mail bob@acme.co.in, then call.", "Mail [REDACTED:EMAIL], then call."],
-    ["(carol@ecowell.example)", "([REDACTED:EMAIL])"],
+    ["(carol@acmewater.example)", "([REDACTED:EMAIL])"],
   ])("redacts %s", (raw, expected) => {
     expect(redact(raw).text).toBe(expected);
   });

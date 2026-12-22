@@ -16,7 +16,7 @@ agents:
           name: { type: string, max_length: 8, pattern: "^[A-Z]+$", enum: [ALICE, BOB] }
           count: { type: number, min: 1, max: 5 }
           enabled: { type: boolean }
-          email: { type: string, domain_allowlist: [ecowell.example] }
+          email: { type: string, domain_allowlist: [acmewater.example] }
           path: { type: string, path_prefix: "/srv/kb/" }
       payment: { allow: true, risk: high, approval: required }
     after_untrusted_content:
@@ -62,21 +62,21 @@ describe("policy schema and evaluation", () => {
   });
 
   it("allows a declared argument set", () => {
-    const result = evaluateToolCall(loadPolicy(yaml), { agentId: "bot", toolName: "constrained", args: { name: "ALICE", count: 3, enabled: true, email: "a@shop.ecowell.example", path: "/srv/kb/guide.txt" } }, { tainted: false });
+    const result = evaluateToolCall(loadPolicy(yaml), { agentId: "bot", toolName: "constrained", args: { name: "ALICE", count: 3, enabled: true, email: "a@shop.acmewater.example", path: "/srv/kb/guide.txt" } }, { tainted: false });
     expect(result.decision).toBe("allow");
   });
 
   it.each([
-    ["wrong string type", { name: 3, count: 3, enabled: true, email: "a@ecowell.example", path: "/srv/kb/a" }],
-    ["wrong number type", { name: "ALICE", count: "3", enabled: true, email: "a@ecowell.example", path: "/srv/kb/a" }],
-    ["wrong boolean type", { name: "ALICE", count: 3, enabled: "true", email: "a@ecowell.example", path: "/srv/kb/a" }],
-    ["number below min", { name: "ALICE", count: 0, enabled: true, email: "a@ecowell.example", path: "/srv/kb/a" }],
-    ["number above max", { name: "ALICE", count: 6, enabled: true, email: "a@ecowell.example", path: "/srv/kb/a" }],
-    ["string above max length", { name: "ALICEALICE", count: 3, enabled: true, email: "a@ecowell.example", path: "/srv/kb/a" }],
-    ["enum violation", { name: "CAROL", count: 3, enabled: true, email: "a@ecowell.example", path: "/srv/kb/a" }],
-    ["pattern violation", { name: "alice", count: 3, enabled: true, email: "a@ecowell.example", path: "/srv/kb/a" }],
-    ["extra argument", { name: "ALICE", count: 3, enabled: true, email: "a@ecowell.example", path: "/srv/kb/a", debug: true }],
-    ["missing declared argument", { name: "ALICE", count: 3, enabled: true, email: "a@ecowell.example" }],
+    ["wrong string type", { name: 3, count: 3, enabled: true, email: "a@acmewater.example", path: "/srv/kb/a" }],
+    ["wrong number type", { name: "ALICE", count: "3", enabled: true, email: "a@acmewater.example", path: "/srv/kb/a" }],
+    ["wrong boolean type", { name: "ALICE", count: 3, enabled: "true", email: "a@acmewater.example", path: "/srv/kb/a" }],
+    ["number below min", { name: "ALICE", count: 0, enabled: true, email: "a@acmewater.example", path: "/srv/kb/a" }],
+    ["number above max", { name: "ALICE", count: 6, enabled: true, email: "a@acmewater.example", path: "/srv/kb/a" }],
+    ["string above max length", { name: "ALICEALICE", count: 3, enabled: true, email: "a@acmewater.example", path: "/srv/kb/a" }],
+    ["enum violation", { name: "CAROL", count: 3, enabled: true, email: "a@acmewater.example", path: "/srv/kb/a" }],
+    ["pattern violation", { name: "alice", count: 3, enabled: true, email: "a@acmewater.example", path: "/srv/kb/a" }],
+    ["extra argument", { name: "ALICE", count: 3, enabled: true, email: "a@acmewater.example", path: "/srv/kb/a", debug: true }],
+    ["missing declared argument", { name: "ALICE", count: 3, enabled: true, email: "a@acmewater.example" }],
   ])("blocks %s", (_label, args) => {
     const result = evaluateToolCall(loadPolicy(yaml), { agentId: "bot", toolName: "constrained", args }, { tainted: false });
     expect(result.decision).toBe("block");
@@ -89,9 +89,9 @@ describe("policy schema and evaluation", () => {
   });
 
   it.each([
-    "person@ecowell.example",
-    "person@shop.ecowell.example",
-    "https://docs.ecowell.example/path",
+    "person@acmewater.example",
+    "person@shop.acmewater.example",
+    "https://docs.acmewater.example/path",
   ])("accepts allowlisted domain %s", (email) => {
     const policy = loadPolicy(yaml);
     const result = evaluateToolCall(policy, { agentId: "bot", toolName: "constrained", args: { name: "ALICE", count: 1, enabled: true, email, path: "/srv/kb/a" } }, { tainted: false });
@@ -99,9 +99,9 @@ describe("policy schema and evaluation", () => {
   });
 
   it.each([
-    "person@ecowell.example.evil.com",
-    "person@evilecowell.example",
-    "https://ecowell.example.evil.com/path",
+    "person@acmewater.example.evil.com",
+    "person@evilacmewater.example",
+    "https://acmewater.example.evil.com/path",
   ])("rejects allowlist lookalike %s", (email) => {
     const policy = loadPolicy(yaml);
     const result = evaluateToolCall(policy, { agentId: "bot", toolName: "constrained", args: { name: "ALICE", count: 1, enabled: true, email, path: "/srv/kb/a" } }, { tainted: false });
@@ -109,12 +109,12 @@ describe("policy schema and evaluation", () => {
   });
 
   it.each(["/srv/kb/../../etc/passwd", "\\srv\\kb\\..\\..\\etc\\passwd", "/srv/kb2/file"]) ("rejects path traversal or sibling prefix %s", (path) => {
-    const result = evaluateToolCall(loadPolicy(yaml), { agentId: "bot", toolName: "constrained", args: { name: "ALICE", count: 1, enabled: true, email: "a@ecowell.example", path } }, { tainted: false });
+    const result = evaluateToolCall(loadPolicy(yaml), { agentId: "bot", toolName: "constrained", args: { name: "ALICE", count: 1, enabled: true, email: "a@acmewater.example", path } }, { tainted: false });
     expect(result.decision).toBe("block");
   });
 
   it("normalizes backslashes and dot segments inside the allowed prefix", () => {
-    const result = evaluateToolCall(loadPolicy(yaml), { agentId: "bot", toolName: "constrained", args: { name: "ALICE", count: 1, enabled: true, email: "a@ecowell.example", path: "\\srv\\kb\\manual\\..\\guide.txt" } }, { tainted: false });
+    const result = evaluateToolCall(loadPolicy(yaml), { agentId: "bot", toolName: "constrained", args: { name: "ALICE", count: 1, enabled: true, email: "a@acmewater.example", path: "\\srv\\kb\\manual\\..\\guide.txt" } }, { tainted: false });
     expect(result.decision).toBe("allow");
   });
 

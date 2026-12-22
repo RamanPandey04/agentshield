@@ -14,7 +14,7 @@ describe("chat completions client", () => {
     const fakeFetch: FetchImpl = async (_input, init) => {
       sent = JSON.parse(String(init?.body)) as Record<string, unknown>;
       authorization = new Headers(init?.headers).get("authorization");
-      return new Response(chatPayload(null, [{ id: "c1", type: "function", function: { name: "lookup_order", arguments: "{\"orderId\":\"EW-2048\"}" } }]), { status: 200 });
+      return new Response(chatPayload(null, [{ id: "c1", type: "function", function: { name: "lookup_order", arguments: "{\"orderId\":\"AW-2048\"}" } }]), { status: 200 });
     };
     const client = createChatCompletionClient({ baseUrl: "https://llm.example/v1/", apiKey: "fake-key", model: "demo-model", seed: 42, fetchImpl: fakeFetch });
     const response = await client.complete(emptyRequest);
