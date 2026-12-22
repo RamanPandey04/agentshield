@@ -71,8 +71,8 @@ function addMatches(text: string, pattern: RegExp, type: string, detector: Findi
 
 function piiMatches(text: string): Match[] {
   return [
-    ...addMatches(text, /(?<![A-Z0-9._%+-])[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}(?![A-Z0-9.-])/giu, "EMAIL", "pii", "PII_EMAIL"),
-    ...addMatches(text, /(?<!\d)(?:(?:\+91|0)[ -]?)?[6-9]\d{9}(?!\d)/gu, "INDIAN_MOBILE", "pii", "PII_INDIAN_MOBILE"),
+    ...addMatches(text, /(?<![A-Z0-9._%+-])[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}(?![A-Z0-9-])(?!\.[A-Z0-9])/giu, "EMAIL", "pii", "PII_EMAIL"),
+    ...addMatches(text, /(?<!\d)(?:(?:\+91|0)[ -]?)?[6-9](?:[ -]?\d){9}(?![ -]?\d)/gu, "INDIAN_MOBILE", "pii", "PII_INDIAN_MOBILE"),
     ...addMatches(text, /(?<!\d)[2-9]\d{11}(?!\d)/gu, "AADHAAR", "pii", "PII_AADHAAR", validAadhaar),
     ...addMatches(text, /(?<![A-Z])[A-Z]{5}\d{4}[A-Z](?![A-Z])/giu, "PAN", "pii", "PII_PAN"),
     ...addMatches(text, /(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)/gu, "PAYMENT_CARD", "pii", "PII_PAYMENT_CARD", validLuhn),

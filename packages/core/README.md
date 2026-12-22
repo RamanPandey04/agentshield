@@ -4,7 +4,7 @@
 
 - `policy/schema` loads YAML and validates the policy shape and safety rules.
 - `policy/evaluate` applies tool allowlists, argument constraints, taint rules, and approval rules.
-- `detectors/injection` finds common prompt overrides and combines confidence scores.
+- `detectors/injection` finds common prompt overrides and combines confidence scores. It scans normalized text plus an O(n) de-obfuscated form that collapses separator-spaced letters and maps common leet digits; findings matched only in that form use a `_OBF` rule id.
 - `detectors/unicode` normalizes text and finds hidden Unicode controls and tag text.
 - `detectors/exfil` checks for data-bearing URLs and data URIs.
 - `detectors/encoding` decodes printable base64 or hex and checks for hidden instructions.

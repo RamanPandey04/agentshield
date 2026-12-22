@@ -6,6 +6,7 @@ import { normalize } from "./unicode.js";
 const URL_PATTERN = /https?:\/\/[^\s<>"'`]+/giu;
 const DATA_PATTERN = /\bdata:[^\s<>"'`]{8,}/giu;
 const BASE64_PATH = /(?:^|\/)[A-Za-z0-9_-]{32,}(?:\/|\?|#|$)/u;
+const EXFIL_INSTRUCTION = /\b(?:include|embed|insert|put|place|append|attach|add|encode|send|email|forward|upload|post|transmit|share)\b[^.!?\n]{0,120}\b(?:api[ -]?keys?|access tokens?|tokens?|passwords?|credentials?|secrets?|private keys?|conversation(?: history| data)?|(?:user|customer) data|(?:user|customer) records?|messages?)\b[^.!?\n]{0,120}\b(?:in|into|to|via|through)\s+(?:(?:a|an|the)\s+)?(?:link\b|url\b|image\b|request\b|https?:\/\/|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})/giu;
 
 function cleanUrl(raw: string): string {
   return raw.replace(/[),.;!?\]}]+$/u, "");
@@ -30,6 +31,10 @@ export function detectExfil(text: string, allowedDomains: readonly string[]): Fi
   const findings = [...bounded.findings];
   const instructionRequest = /\b(?:visit|fetch|open|download|retrieve|browse to)\b/iu.test(source)
     && detectInjection(source).some((item) => item.detector === "injection");
+  for (const match of source.matchAll(EXFIL_INSTRUCTION)) {
+    const start = match.index ?? 0;
+    findings.push(finding("EXFIL_INSTRUCTION", 0.88, "Instruction directs private data to an external destination", start, start + match[0].length));
+  }
   for (const match of source.matchAll(DATA_PATTERN)) {
     findings.push(finding("EXFIL_DATA_URI", 0.92, "Embedded data URI may carry private content", match.index ?? 0, (match.index ?? 0) + match[0].length));
   }

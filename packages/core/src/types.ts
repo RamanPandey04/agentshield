@@ -40,6 +40,11 @@ export interface Verdict {
   args?: Record<string, unknown>;
   taintSession: boolean;
   score: number;
+  /**
+   * JSON paths of string fields that were removed from a structured result because they carried an attack.
+   * Present only when field-level scanning changed the content; the rest of the result stays usable.
+   */
+  removedFields?: string[];
 }
 
 /** Optional second-stage classifier used for medium-confidence result scans. */

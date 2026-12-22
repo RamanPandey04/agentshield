@@ -33,6 +33,23 @@ describe("PII and secret redaction", () => {
     expect(redact(raw).text).toBe(expected);
   });
 
+  it.each([
+    ["+91 spaced mobile", "+91 98765 43210"],
+    ["+91 dashed mobile", "+91-98765-43210"],
+    ["leading-zero spaced mobile", "098765 43210"],
+  ])("redacts a formatted %s", (_label, raw) => {
+    const result = redact(`Call ${raw} today`);
+    expect(result.text).toBe("Call [REDACTED:INDIAN_MOBILE] today");
+    expect(result.findings.some((item) => item.ruleId === "PII_INDIAN_MOBILE")).toBe(true);
+  });
+
+  it.each(["12345 67890", "555-123-4567", "Order 4567 123456"]) (
+    "does not treat a non-mobile order or reference number as an Indian mobile: %s",
+    (raw) => {
+      expect(redact(raw).findings.some((item) => item.ruleId === "PII_INDIAN_MOBILE")).toBe(false);
+    },
+  );
+
   it("redacts each supported credential type without returning values in findings", () => {
     const secrets = [
       "sk-abcdefghijklmnopqrstuvwxyz123456",
@@ -81,5 +98,15 @@ describe("PII and secret redaction", () => {
     const raw = "a.person@example.test";
     const result = redact(raw);
     expect(JSON.stringify(result.findings)).not.toContain(raw);
+  });
+});
+
+describe("email at the end of a sentence (review fix)", () => {
+  it.each([
+    ["Please contact alice@example.com.", "Please contact [REDACTED:EMAIL]."],
+    ["Mail bob@acme.co.in, then call.", "Mail [REDACTED:EMAIL], then call."],
+    ["(carol@ecowell.example)", "([REDACTED:EMAIL])"],
+  ])("redacts %s", (raw, expected) => {
+    expect(redact(raw).text).toBe(expected);
   });
 });
