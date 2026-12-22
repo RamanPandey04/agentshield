@@ -1,0 +1,54 @@
+/** A tool or result disposition the gateway can act on. */
+export type Decision = "allow" | "redact" | "block" | "require_approval";
+
+/** How strongly a finding should be treated in audit output. */
+export type Severity = "low" | "medium" | "high" | "critical";
+
+/** A privacy-safe detector observation; messages never include matched secrets. */
+export interface Finding {
+  detector: "policy" | "injection" | "unicode" | "exfil" | "encoding" | "pii" | "secret" | "judge";
+  ruleId: string;
+  severity: Severity;
+  score: number;
+  message: string;
+  span?: { start: number; end: number };
+}
+
+/** The complete request passed to a configured tool. */
+export interface ToolCallInput {
+  agentId: string;
+  sessionId: string;
+  toolName: string;
+  args: Record<string, unknown>;
+}
+
+/** The text returned by a tool, including its trust boundary. */
+export interface ToolResultInput {
+  agentId: string;
+  sessionId: string;
+  toolName: string;
+  content: string;
+  trust: "trusted" | "untrusted";
+}
+
+/** A decision plus safe content or arguments when the caller needs them. */
+export interface Verdict {
+  decision: Decision;
+  findings: Finding[];
+  reasons: string[];
+  content?: string;
+  args?: Record<string, unknown>;
+  taintSession: boolean;
+  score: number;
+}
+
+/** Optional second-stage classifier used for medium-confidence result scans. */
+export interface Judge {
+  judge(input: { text: string; toolName: string }): Promise<{ verdict: "injection" | "benign"; confidence: number; reason: string }>;
+}
+
+/** Session taint storage; production gateways can replace the in-memory store. */
+export interface TaintStore {
+  isTainted(sessionId: string): Promise<boolean>;
+  taint(sessionId: string): Promise<void>;
+}
