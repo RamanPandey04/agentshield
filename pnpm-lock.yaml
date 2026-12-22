@@ -27,6 +27,15 @@ importers:
         specifier: ^4.1.12
         version: 4.6.7
 
+  packages/judges:
+    dependencies:
+      '@agentshield/core':
+        specifier: workspace:*
+        version: link:../core
+      zod:
+        specifier: ^4.1.12
+        version: 4.6.7
+
 packages:
 
   '@esbuild/aix-ppc64@0.28.2':
