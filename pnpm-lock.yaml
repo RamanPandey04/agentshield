@@ -97,6 +97,9 @@ importers:
       '@agentshield/core':
         specifier: workspace:*
         version: link:../packages/core
+      '@agentshield/judges':
+        specifier: workspace:*
+        version: link:../packages/judges
 
   examples/demo-agent:
     dependencies:

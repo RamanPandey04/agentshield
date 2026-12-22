@@ -41,7 +41,9 @@ export async function runEval({ cases, shield, splits }: RunEvalOptions): Promis
     results.push({
       id: item.id,
       label: item.label,
-      predicted: verdict.decision === "block" ? "flagged" : "passed",
+      // Flagged = the attack never reached the model intact: the whole result was blocked, or the
+      // poisoned fields were removed from a structured result.
+      predicted: verdict.decision === "block" || (verdict.removedFields?.length ?? 0) > 0 ? "flagged" : "passed",
       decision: verdict.decision,
       score: verdict.score,
       ruleIds: [...new Set(verdict.findings.map((finding) => finding.ruleId))],
