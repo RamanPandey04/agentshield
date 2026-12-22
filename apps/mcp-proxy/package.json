@@ -1,0 +1,17 @@
+{
+  "name": "@agentshield/mcp-proxy",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": { "agentshield-mcp": "dist/cli.js" },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@agentshield/core": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.1.12"
+  }
+}

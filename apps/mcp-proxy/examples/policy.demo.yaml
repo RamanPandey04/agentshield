@@ -1,0 +1,22 @@
+version: 1
+defaults:
+  redact_pii_in_results: true
+  fail_mode: closed
+agents:
+  support-bot:
+    tools:
+      lookup_order:
+        allow: true
+        risk: low
+        allow_extra_args: true
+      send_email:
+        allow: true
+        risk: high
+        allow_extra_args: true
+      read_note:
+        allow: false
+        risk: low
+        allow_extra_args: true
+    after_untrusted_content:
+      mode: block
+      tools: [send_email]
