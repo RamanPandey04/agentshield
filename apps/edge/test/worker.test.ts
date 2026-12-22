@@ -261,14 +261,15 @@ describe("AgentShield Edge Worker", () => {
     }
   });
 
-  it("bundles the measured regex benchmark rows and dataset counts", async () => {
+  it("bundles the measured benchmark rows and dataset counts", async () => {
     const response = await app.request("/api/benchmark", {}, env);
     const summary = await json(response);
     expect(summary.dataset).toEqual({ cases: 330, attacks: 180, benign: 150 });
     const rows = summary.rows as Array<Record<string, unknown>>;
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(3);
     expect(rows[0]).toMatchObject({ mode: "regex-only", split: "dev", precision: 1, recall: 0.321, f1: 0.486, fpr: 0, asr: 0.679, p95Ms: 0.721 });
     expect(rows[1]).toMatchObject({ mode: "regex-only", split: "test", precision: 1, recall: 0.313, f1: 0.476, fpr: 0, asr: 0.688, p95Ms: 0.66 });
+    expect(rows[2]).toMatchObject({ split: "test", precision: 0.97, recall: 1, f1: 0.985, fpr: 0.043, asr: 0, p95Ms: null });
   });
 
   it("returns removed structured fields in the sanitized result", async () => {
