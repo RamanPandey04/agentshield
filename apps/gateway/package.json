@@ -1,0 +1,40 @@
+{
+  "name": "@agentshield/gateway",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/app.js",
+  "exports": {
+    ".": {
+      "types": "./dist/app.d.ts",
+      "import": "./dist/app.js"
+    },
+    "./worker": {
+      "types": "./dist/worker-entry.d.ts",
+      "import": "./dist/worker-entry.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "dev": "node --watch dist/server.js",
+    "db:generate": "drizzle-kit generate"
+  },
+  "dependencies": {
+    "@agentshield/core": "workspace:*",
+    "@electric-sql/pglite": "^0.6.4",
+    "@hono/node-server": "^2.1.13",
+    "drizzle-orm": "^0.45.4",
+    "hono": "^5.0.5",
+    "ioredis": "^6.2.0",
+    "pg": "^8.23.1",
+    "zod": "^4.1.12"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "@types/pg": "^8.23.1",
+    "drizzle-kit": "^0.31.11",
+    "miniflare": "^5.20261217.1"
+  }
+}

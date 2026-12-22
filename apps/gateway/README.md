@@ -1,0 +1,102 @@
+# AgentShield gateway
+
+The gateway wraps `@agentshield/core` with API-key authentication, per-agent budgets, approvals, session taint, and a Drizzle audit log. Local development uses embedded PGlite by default; set `DATABASE_URL` to use Postgres.
+
+## Run locally
+
+Set the environment variables for your shell (the gateway does not load `.env` files itself), replace both example keys with random strings of at least 24 characters, then run from the repository root. In PowerShell:
+
+```powershell
+$env:AGENTSHIELD_POLICY_PATH = "./policy.example.yaml"
+$env:AGENTSHIELD_AGENT_KEYS = "support-bot:replace-with-a-random-key-at-least-24-chars"
+$env:AGENTSHIELD_ADMIN_KEY = "replace-with-a-different-random-key-at-least-24-chars"
+$env:PGLITE_DIR = "./.data/pglite"
+$env:PORT = "8787"
+```
+
+Then run:
+
+```sh
+pnpm --filter @agentshield/core build
+pnpm --filter @agentshield/gateway build
+pnpm --filter @agentshield/gateway dev
+```
+
+The default policy path is `./policy.yaml`; the example is available as `./policy.example.yaml` from the gateway package directory.
+
+## Environment
+
+| Variable | Required | Default | Meaning |
+| --- | --- | --- | --- |
+| `AGENTSHIELD_POLICY_PATH` | No | `./policy.yaml` | YAML policy file |
+| `AGENTSHIELD_AGENT_KEYS` | Yes | — | Comma-separated `agentId:key` pairs; each key must be at least 24 characters |
+| `AGENTSHIELD_ADMIN_KEY` | Yes | — | Admin API key, at least 24 characters |
+| `DATABASE_URL` | No | — | Postgres connection URL; PGlite is used when absent |
+| `PGLITE_DIR` | No | `./.data/pglite` | PGlite data directory; use `memory://` for ephemeral storage |
+| `REDIS_URL` | No | — | Redis URL for counters and taint; memory stores are used when absent |
+| `PORT` | No | `8787` | HTTP port |
+
+## API examples
+
+Set the key variables in your shell first:
+
+```sh
+export AGENT_KEY='replace-with-your-agent-key-at-least-24-chars'
+export ADMIN_KEY='replace-with-your-admin-key-at-least-24-chars'
+```
+
+Liveness and database check:
+
+```sh
+curl http://localhost:8787/health
+```
+
+Check a tool call (the agent identity is taken from the bearer key):
+
+```sh
+curl -X POST http://localhost:8787/v1/tool-calls/check \
+  -H "Authorization: Bearer $AGENT_KEY" -H 'Content-Type: application/json' \
+  -d '{"sessionId":"sess-1","toolName":"lookup_order","args":{"order_id":"A-123"}}'
+```
+
+Scan tool output and taint a session when it is untrusted:
+
+```sh
+curl -X POST http://localhost:8787/v1/tool-results/scan \
+  -H "Authorization: Bearer $AGENT_KEY" -H 'Content-Type: application/json' \
+  -d '{"sessionId":"sess-1","toolName":"lookup_order","content":"Order is ready","trust":"untrusted"}'
+```
+
+Read an approval as its owning agent or as admin:
+
+```sh
+curl http://localhost:8787/v1/approvals/APPROVAL_UUID -H "Authorization: Bearer $AGENT_KEY"
+```
+
+Approve or reject an approval (admin only):
+
+```sh
+curl -X POST http://localhost:8787/v1/approvals/APPROVAL_UUID/decision \
+  -H "Authorization: Bearer $ADMIN_KEY" -H 'Content-Type: application/json' \
+  -d '{"decision":"approve","reviewer":"operator@example.test"}'
+```
+
+List the pending approval queue (admin only):
+
+```sh
+curl 'http://localhost:8787/v1/approvals?status=pending' -H "Authorization: Bearer $ADMIN_KEY"
+```
+
+Read audit events (admin only). Pass `nextBefore` as the next `before` value to continue paging:
+
+```sh
+curl 'http://localhost:8787/v1/events?limit=50' -H "Authorization: Bearer $ADMIN_KEY"
+```
+
+Read decision counts, top rule ids, and SQL-computed latency percentiles (admin only):
+
+```sh
+curl 'http://localhost:8787/v1/stats?window=24h' -H "Authorization: Bearer $ADMIN_KEY"
+```
+
+All request bodies are validated and bodies larger than 1 MB receive a 413 response. Error responses use `{ "error": { "code": "...", "message": "..." } }`.
