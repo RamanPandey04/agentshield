@@ -18,6 +18,18 @@ importers:
         specifier: ^3.2.4
         version: 3.2.7(@types/node@22.20.8)(yaml@2.9.1)
 
+  examples/demo-agent:
+    dependencies:
+      '@agentshield/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@agentshield/judges':
+        specifier: workspace:*
+        version: link:../../packages/judges
+      zod:
+        specifier: ^4.1.12
+        version: 4.6.7
+
   packages/core:
     dependencies:
       yaml:
