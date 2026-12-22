@@ -18,6 +18,12 @@ importers:
         specifier: ^3.2.4
         version: 3.2.7(@types/node@22.20.8)(yaml@2.9.1)
 
+  bench:
+    dependencies:
+      '@agentshield/core':
+        specifier: workspace:*
+        version: link:../packages/core
+
   packages/core:
     dependencies:
       yaml:
