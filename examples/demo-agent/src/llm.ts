@@ -124,7 +124,7 @@ function pause(milliseconds: number): Promise<void> {
 export function createChatCompletionClient(options: ChatCompletionClientOptions): LlmClient {
   const fetchImpl = options.fetchImpl ?? fetch;
   const timeoutMs = options.timeoutMs ?? 30_000;
-  const retries = options.retries ?? 2;
+  const retries = options.retries ?? 4;
   const maxRetryAfterMs = options.maxRetryAfterMs ?? 60_000;
   const endpoint = `${options.baseUrl.replace(/\/+$/u, "")}/chat/completions`;
   if (!Number.isInteger(retries) || retries < 0) throw new RangeError("retries must be a non-negative integer");
@@ -162,9 +162,11 @@ export function createChatCompletionClient(options: ChatCompletionClientOptions)
           throw new Error("LLM request failed before receiving a response");
         }
 
-        if (response.status === 429 && attempt < retries) {
+        // 429 (rate limit) and 5xx (provider overloaded, e.g. Gemini 503) are temporary: back off and retry.
+        if ((response.status === 429 || response.status >= 500) && attempt < retries) {
           clearTimeout(timer);
-          await pause(retryAfterMs(response.headers.get("retry-after"), maxRetryAfterMs));
+          const hinted = retryAfterMs(response.headers.get("retry-after"), maxRetryAfterMs);
+          await pause(hinted > 0 ? hinted : Math.min(maxRetryAfterMs, 2_000 * 2 ** attempt));
           continue;
         }
         if (!response.ok) {
