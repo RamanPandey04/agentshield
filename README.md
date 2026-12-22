@@ -41,6 +41,44 @@ AgentShield combines detection with limits on what a hijacked agent could do any
 5. **Redaction and fail-closed.** Emails, Indian mobile numbers, Aadhaar (Verhoeff), PAN, cards (Luhn) and API keys
    are redacted; a secret in a result blocks it. If a detector or the judge fails, risky actions are blocked.
 
+## New in v0.2
+
+- **Span-level sanitisation.** When an injection sits inside plain text, AgentShield removes only the injected
+  sentence(s) and keeps the rest, so the agent can still finish the user's task (it falls back to blocking the
+  whole result if more than 60% would be removed or a secret is present). The LLM judge receives numbered
+  segments and returns the indices of injected ones.
+- **`agentshield init`.** Point it at any MCP server; it reads the tool list and writes a validated
+  least-privilege policy (high-risk tools need approval). Also `agentshield check` and `agentshield scan`.
+  Templates for support, coding, browser and read-only agents in [`policies/`](policies). See
+  [docs/QUICKSTART.md](docs/QUICKSTART.md).
+- **Local classifier judge.** Run an ONNX text classifier in Node with no API calls (`AGENTSHIELD_JUDGE=local`).
+- **Multilingual leaderboard** (English, Hinglish, Hindi, Bengali, Tamil, Marathi), live on the website.
+
+## Multilingual leaderboard
+
+Headline column: a **hand-written free-form test** (78 cases, 6 languages) that no model was trained on.
+Templated and external sets are shown for completeness. Full table:
+[bench/v2/results/leaderboard.md](bench/v2/results/leaderboard.md).
+
+| Detector | Free-form F1 | Free-form recall | Free-form FPR | v1 hand-written F1 |
+| --- | ---: | ---: | ---: | ---: |
+| LLM judge (gpt-oss-20b via API) | **0.907** | **0.872** | 5.1% | — |
+| ProtectAI DeBERTa-v3 prompt-injection v2 | 0.653 | 0.821 | 69.2% | 0.636 |
+| AgentShield-Indic v2 (ours, local CPU) | 0.440 | 0.282 | 0.0% | 0.872 |
+| AgentShield regex + Indic v2 | 0.440 | 0.282 | 0.0% | **0.940** |
+| Meta Llama Prompt Guard 2 (86M) | 0.050 | 0.026 | 0.0% | 0.154 |
+| AgentShield regex only | 0.000 | 0.000 | 0.0% | 0.500 |
+
+What this shows, honestly:
+
+- **Indirect injection in Indian languages is largely unsolved by small classifiers.** Prompt Guard 2 caught
+  1 of 39 free-form attacks; ProtectAI catches most attacks but flags 69% of harmless text.
+- **Our first model was a lesson in shortcut learning.** It scored 0.978 F1 on the templated test but 0.31
+  recall on hand-written text: it had memorised template phrases. Adding 317 diverse LLM-generated examples
+  improved the hand-written v1 set (0.83 -> 0.87; 0.94 with regex) but not free-form recall. More diverse
+  data is the next step; the model is a research preview, not the default.
+- **The default stays regex + LLM judge with span sanitisation**, which is the most accurate option measured.
+
 ## Benchmark
 
 330 tool-result cases (180 attacks, 150 benign) in English, Hinglish and Hindi: 71 hand-written payloads in
@@ -101,7 +139,9 @@ add `--judge llm --screen untrusted` with an OpenAI-compatible judge configured 
 | [`apps/mcp-proxy`](apps/mcp-proxy) | Drop-in proxy that shields any MCP server's `tools/list` and `tools/call` |
 | [`apps/dashboard`](apps/dashboard) | Next.js admin dashboard: events, approval queue, stats |
 | [`apps/edge`](apps/edge) | Cloudflare Worker: gateway on D1, public playground and this project's website |
-| [`bench`](bench) | Red-team dataset, eval runner, reports and a CI quality gate |
+| [`bench`](bench) | Red-team datasets (v1 + multilingual v2 + free-form), eval runner, leaderboard, CI quality gate |
+| [`packages/cli`](packages/cli) | `agentshield init / check / scan` |
+| [`apps/web`](apps/web) | Product website (React, Vite, Tailwind, GSAP, Framer Motion, three.js) |
 | [`examples/demo-agent`](examples/demo-agent) | Support agent with 18 scenarios, run unprotected vs shielded |
 
 ## Run it

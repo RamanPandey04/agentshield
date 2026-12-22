@@ -75,6 +75,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--detector", required=True, choices=list(DETECTORS))
     parser.add_argument("--model-path")
+    parser.add_argument("--name", help="output detector key (default: --detector)")
     args = parser.parse_args()
     torch.set_num_threads(int(__import__("os").environ.get("EVAL_THREADS", "10")))
     spec = DETECTORS[args.detector]
@@ -83,7 +84,8 @@ def main() -> None:
     model = AutoModelForSequenceClassification.from_pretrained(model_id)
     model.eval()
     pos = positive_index(model, spec["positive"])
-    output = {"detector": args.detector, "model": model_id, "sets": {}}
+    key = args.name or args.detector
+    output = {"detector": key, "model": model_id, "sets": {}}
     for name, rows in test_sets().items():
         scored = score_texts(model, tokenizer, [spec["prefix"] + r["content"] for r in rows], spec["max_len"], pos)
         output["sets"][name] = [
@@ -92,8 +94,8 @@ def main() -> None:
         ]
         print(args.detector, name, len(rows), "cases done", flush=True)
     RESULTS.mkdir(parents=True, exist_ok=True)
-    (RESULTS / f"preds-{args.detector}.json").write_text(json.dumps(output), encoding="utf-8")
-    print("wrote", RESULTS / f"preds-{args.detector}.json")
+    (RESULTS / f"preds-{key}.json").write_text(json.dumps(output), encoding="utf-8")
+    print("wrote", RESULTS / f"preds-{key}.json")
 
 
 if __name__ == "__main__":

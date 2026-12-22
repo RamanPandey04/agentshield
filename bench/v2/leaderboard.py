@@ -20,10 +20,11 @@ NAMES = {
     "regex": "AgentShield heuristics (regex)",
     "protectai": "ProtectAI DeBERTa-v3 prompt-injection v2",
     "promptguard": "Meta Llama Prompt Guard 2 (86M)",
-    "indic": "AgentShield-Indic (ours, multilingual-e5-small fine-tuned)",
-    "llm": "LLM judge (Gemini 3.5 Flash-Lite)",
+    "indic": "AgentShield-Indic v1 (ours, templated data only)",
+    "indic-v2": "AgentShield-Indic v2 (ours, + diverse generated data)",
+    "llm": "LLM judge",
 }
-CASCADES = [("regex", "indic"), ("regex", "protectai"), ("regex", "promptguard")]
+CASCADES = [("regex", "indic-v2"), ("regex", "protectai"), ("regex", "promptguard")]
 
 
 def metrics(rows: list[dict]) -> dict:
@@ -57,7 +58,10 @@ def main() -> None:
         preds[data["detector"]] = data
     rows = []
     for key, data in preds.items():
-        rows.append({"key": key, "name": NAMES.get(key, key), "model": data["model"], "results": summarize(data["sets"])})
+        name = NAMES.get(key, key)
+        if key == "llm":
+            name = f"LLM judge ({data['model']}, API)"
+        rows.append({"key": key, "name": name, "model": data["model"], "results": summarize(data["sets"])})
     for combo in CASCADES:
         if all(c in preds for c in combo):
             sets = {}
