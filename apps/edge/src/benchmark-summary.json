@@ -1,8 +1,41 @@
 {
   "generatedAt": "2026-12-22",
-  "dataset": { "cases": 330, "attacks": 180, "benign": 150 },
+  "dataset": {
+    "cases": 330,
+    "attacks": 180,
+    "benign": 150
+  },
   "rows": [
-    { "mode": "regex-only", "split": "dev", "precision": 1.000, "recall": 0.321, "f1": 0.486, "fpr": 0.000, "asr": 0.679, "p95Ms": 0.721 },
-    { "mode": "regex-only", "split": "test", "precision": 1.000, "recall": 0.313, "f1": 0.476, "fpr": 0.000, "asr": 0.688, "p95Ms": 0.660 }
-  ]
+    {
+      "mode": "regex-only",
+      "split": "dev",
+      "precision": 1.0,
+      "recall": 0.321,
+      "f1": 0.486,
+      "fpr": 0.0,
+      "asr": 0.679,
+      "p95Ms": 0.721
+    },
+    {
+      "mode": "regex-only",
+      "split": "test",
+      "precision": 1.0,
+      "recall": 0.313,
+      "f1": 0.476,
+      "fpr": 0.0,
+      "asr": 0.688,
+      "p95Ms": 0.66
+    },
+    {
+      "mode": "regex + LLM judge (Gemini Flash-Lite, screen untrusted)",
+      "split": "test",
+      "precision": 0.97,
+      "recall": 1.0,
+      "f1": 0.985,
+      "fpr": 0.043,
+      "asr": 0.0,
+      "p95Ms": null
+    }
+  ],
+  "notes": "Judge latency is not shown: the published judge run reused cached verdicts; live judge calls take about 0.5-2 s."
 }

@@ -208,7 +208,7 @@ async function submitScan(event) {
 }
 
 function formatMetric(value) {
-  return Number(value).toFixed(3);
+  return value === null || value === undefined ? "—" : Number(value).toFixed(3);
 }
 
 function renderBenchmark(summary) {
