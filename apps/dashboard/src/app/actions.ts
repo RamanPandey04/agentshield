@@ -1,5 +1,7 @@
 "use server";
 
+import { requireSession } from "@/lib/require-session";
+
 import { revalidatePath } from "next/cache";
 import { createGatewayClient } from "@/lib/gateway";
 
@@ -8,6 +10,7 @@ export interface DecisionActionState {
 }
 
 export async function decideApproval(_previous: DecisionActionState, formData: FormData): Promise<DecisionActionState> {
+  await requireSession();
   const approvalId = formData.get("approvalId");
   const decision = formData.get("decision");
   if (typeof approvalId !== "string" || !approvalId || (decision !== "approve" && decision !== "reject")) {

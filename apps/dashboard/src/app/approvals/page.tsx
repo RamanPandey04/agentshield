@@ -1,3 +1,4 @@
+import { requireSession } from "@/lib/require-session";
 import Link from "next/link";
 import { ApprovalDecisionForm } from "@/components/approval-decision-form";
 import { AutoRefresh } from "@/components/auto-refresh";
@@ -15,6 +16,7 @@ function first(value: string | string[] | undefined): string | undefined {
 }
 
 export default async function ApprovalsPage({ searchParams }: ApprovalsPageProps) {
+  await requireSession();
   const params = await searchParams;
   const requested = first(params.status);
   const status = requested === "approved" || requested === "rejected" ? requested : "pending";

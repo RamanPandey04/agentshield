@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { SESSION_COOKIE_NAME, verifySessionValue } from "./src/lib/session";
+import { SESSION_COOKIE_NAME, verifySessionValue } from "./lib/session";
 
 export function proxy(request: NextRequest) {
   const session = request.cookies.get(SESSION_COOKIE_NAME)?.value;

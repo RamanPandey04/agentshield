@@ -1,3 +1,4 @@
+import { requireSession } from "@/lib/require-session";
 import Link from "next/link";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { DecisionsChart, RuleChart } from "@/components/bar-charts";
@@ -15,6 +16,7 @@ function one(value: string | string[] | undefined): string | undefined {
 }
 
 export default async function OverviewPage({ searchParams }: OverviewProps) {
+  await requireSession();
   const params = await searchParams;
   const candidate = one(params.window);
   const window = candidate === "1h" || candidate === "7d" ? candidate : "24h";

@@ -17,4 +17,4 @@ COPY --from=build --chown=node:node /app/apps/dashboard ./apps/dashboard
 USER node
 WORKDIR /app/apps/dashboard
 EXPOSE 3100
-CMD ["node", "/app/node_modules/next/dist/bin/next", "start", "-p", "3100"]
+CMD ["node", "node_modules/next/dist/bin/next", "start", "-p", "3100"]
