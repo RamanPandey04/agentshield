@@ -2,6 +2,12 @@
   "name": "@agentshield/gateway",
   "version": "0.1.0",
   "private": true,
+  "files": [
+    "dist",
+    "drizzle",
+    "drizzle-d1",
+    "policy.example.yaml"
+  ],
   "type": "module",
   "main": "./dist/app.js",
   "exports": {
