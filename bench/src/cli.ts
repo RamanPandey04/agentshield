@@ -9,6 +9,7 @@ import { loadCases } from "./dataset.js";
 import type { MetricSummary } from "./metrics.js";
 import { createReportData, renderJsonReport, renderMarkdownReport } from "./report.js";
 import { runEval } from "./run.js";
+import { withDiskCache } from "./judge-cache.js";
 
 export interface CliOptions {
   split: "dev" | "test" | "all";
@@ -137,13 +138,22 @@ async function main(args: readonly string[]): Promise<void> {
   if (options.thresholdBlock !== undefined) thresholds.block = options.thresholdBlock;
   if (options.thresholdJudge !== undefined) thresholds.judge = options.thresholdJudge;
   let judge: Judge | undefined;
+  let cache: Awaited<ReturnType<typeof withDiskCache>> | undefined;
   if (options.judge !== "none") {
     const configured = judgeFromEnv({ ...process.env, AGENTSHIELD_JUDGE: options.judge });
     if (configured === undefined) throw new Error("judge configuration returned no judge");
-    judge = configured;
+    const namespace = [options.judge, process.env.JUDGE_BASE_URL ?? "", process.env.JUDGE_MODEL ?? "", process.env.PROMPT_GUARD_MODEL ?? ""].join("|");
+    cache = await withDiskCache(configured, path.resolve(PACKAGE_ROOT, "results", "judge-cache.local.json"), namespace);
+    judge = cache.judge;
   }
   const shield = new Shield(judge === undefined ? { policy, thresholds, screen: options.screen } : { policy, thresholds, judge, screen: options.screen, judgeTimeoutMs: 30_000 });
-  const results = await runEval({ cases, shield, splits, delayMs: options.delayMs });
+  let results;
+  try {
+    results = await runEval({ cases, shield, splits, delayMs: options.delayMs });
+  } finally {
+    await cache?.flush();
+  }
+  if (cache !== undefined) console.log(`judge cache: ${cache.stats().hits} hits, ${cache.stats().misses} calls`);
   const report = createReportData(cases, results, splits);
   const outputDirectory = path.resolve(PACKAGE_ROOT, options.out);
   await mkdir(outputDirectory, { recursive: true });
