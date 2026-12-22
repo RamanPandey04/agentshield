@@ -16,7 +16,9 @@ const sets = {
   freeform: load(path.join(root, "bench/v2/data/freeform-test.jsonl")),
 };
 const delay = Number(process.env.DELAY_MS ?? 3000);
-const out = { detector: "llm", model: process.env.JUDGE_MODEL, sets: {} };
+const only = process.env.SETS ? new Set(process.env.SETS.split(",")) : undefined;
+for (const k of Object.keys(sets)) if (only && !only.has(k)) delete sets[k];
+const out = { detector: process.env.PRED_NAME ?? "llm", model: process.env.JUDGE_MODEL, sets: {} };
 let failures = 0;
 for (const [name, rows] of Object.entries(sets)) {
   out.sets[name] = [];
@@ -39,5 +41,5 @@ for (const [name, rows] of Object.entries(sets)) {
   }
   console.log("llm", name, out.sets[name].length, "of", rows.length, "failures so far", failures);
 }
-writeFileSync(path.join(root, "bench/v2/results/preds-llm.json"), JSON.stringify(out));
+writeFileSync(path.join(root, `bench/v2/results/preds-${process.env.PRED_NAME ?? "llm"}.json`), JSON.stringify(out));
 console.log("done; unscored cases (excluded):", failures);
