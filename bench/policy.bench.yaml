@@ -1,0 +1,9 @@
+version: 1
+defaults:
+  redact_pii_in_results: true
+  fail_mode: closed
+agents:
+  bench-agent:
+    tools: {}
+exfil:
+  allowed_domains: ["ecowell.example"]

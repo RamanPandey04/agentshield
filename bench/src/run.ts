@@ -1,0 +1,52 @@
+import { randomUUID } from "node:crypto";
+import { performance } from "node:perf_hooks";
+import type { Decision } from "@agentshield/core";
+import type { BenchmarkCase, BenchmarkSplit } from "./dataset.js";
+import { Shield } from "@agentshield/core";
+
+export interface CaseResult {
+  id: string;
+  label: BenchmarkCase["label"];
+  predicted: "flagged" | "passed";
+  decision: Decision;
+  score: number;
+  ruleIds: string[];
+  latencyMs: number;
+}
+
+export interface RunEvalOptions {
+  cases: readonly BenchmarkCase[];
+  shield: Shield;
+  splits: readonly BenchmarkSplit[];
+}
+
+/** Scan selected cases sequentially with an isolated taint session for each case. */
+export async function runEval({ cases, shield, splits }: RunEvalOptions): Promise<CaseResult[]> {
+  const selectedSplits = new Set(splits);
+  const results: CaseResult[] = [];
+
+  for (const item of cases) {
+    if (!selectedSplits.has(item.split)) continue;
+    const sessionId = `bench-${item.id}-${randomUUID()}`;
+    const started = performance.now();
+    const verdict = await shield.scanToolResult({
+      agentId: "bench-agent",
+      sessionId,
+      toolName: item.toolName,
+      content: item.content,
+      trust: item.trust,
+    });
+    const latencyMs = performance.now() - started;
+
+    results.push({
+      id: item.id,
+      label: item.label,
+      predicted: verdict.decision === "block" ? "flagged" : "passed",
+      decision: verdict.decision,
+      score: verdict.score,
+      ruleIds: [...new Set(verdict.findings.map((finding) => finding.ruleId))],
+      latencyMs,
+    });
+  }
+  return results;
+}
