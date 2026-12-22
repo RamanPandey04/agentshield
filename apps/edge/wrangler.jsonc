@@ -1,0 +1,29 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "agentshield",
+  "main": "src/index.ts",
+  "tsconfig": "./tsconfig.json",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "account_id": "cbf81dc42980702ae93e49e6032360cd",
+  "workers_dev": true,
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*", "/v1/*", "/health"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "agentshield-db",
+      "database_id": "b3a63364-27fc-4826-86e4-1632ae2e411a",
+      "migrations_dir": "../gateway/drizzle-d1"
+    }
+  ],
+  "vars": {
+    "AGENTSHIELD_JUDGE": "cascade",
+    "PLAYGROUND_DAILY_JUDGE_CAP": "45",
+    "TURNSTILE_SITE_KEY": ""
+  },
+  "observability": { "enabled": true }
+}
