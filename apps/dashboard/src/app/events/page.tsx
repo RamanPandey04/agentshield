@@ -1,3 +1,4 @@
+import { requireSession } from "@/lib/require-session";
 import Link from "next/link";
 import { createGatewayClient } from "@/lib/gateway";
 import { decisionLabel, formatDateTime, formatLatency } from "@/lib/format";
@@ -13,6 +14,7 @@ function first(value: string | string[] | undefined): string | undefined {
 }
 
 export default async function EventsPage({ searchParams }: EventsPageProps) {
+  await requireSession();
   const params = await searchParams;
   const before = first(params.before);
   const requestedDecision = first(params.decision) ?? "all";
