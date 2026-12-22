@@ -6,6 +6,7 @@ import { detectUnicode } from "./detectors/unicode.js";
 import { evaluateToolCall } from "./policy/evaluate.js";
 import type { Policy } from "./policy/schema.js";
 import { findSecrets, redact } from "./redact/pii.js";
+import { segmentText } from "./segment.js";
 import type { Finding, Judge, ToolCallInput, ToolResultInput, TaintStore, Verdict } from "./types.js";
 import { MemoryTaintStore } from "./taint.js";
 
@@ -49,6 +50,100 @@ function mergeDecision(left: Verdict["decision"], right: Verdict["decision"]): V
   return decisionRank(left) >= decisionRank(right) ? left : right;
 }
 
+interface SourceChar { start: number; end: number }
+interface SourceString { start: number; end: number; chars: SourceChar[] }
+type SourceStringMap = Map<string, SourceString>;
+
+/** Build decoded-to-source maps for JSON string value leaves so removals report original JSON offsets. */
+function jsonStringSources(source: string): SourceStringMap {
+  const mapped: SourceStringMap = new Map();
+  let cursor = 0;
+  const skipSpace = (): void => {
+    while (/\s/u.test(source[cursor] ?? "")) cursor += 1;
+  };
+  const readString = (): { value: string; source: SourceString } => {
+    const quote = cursor;
+    cursor += 1;
+    const contentStart = cursor;
+    const chars: SourceChar[] = [];
+    while (cursor < source.length && source[cursor] !== '"') {
+      const start = cursor;
+      let decodedLength = 1;
+      if (source[cursor] === "\\") {
+        cursor += 1;
+        if (source[cursor] === "u") cursor += 5;
+        else cursor += 1;
+      } else {
+        const code = source.charCodeAt(cursor);
+        const pair = code >= 0xD800 && code <= 0xDBFF && source.charCodeAt(cursor + 1) >= 0xDC00 && source.charCodeAt(cursor + 1) <= 0xDFFF;
+        cursor += pair ? 2 : 1;
+        if (pair) decodedLength = 2;
+      }
+      const end = cursor;
+      for (let index = 0; index < decodedLength; index += 1) chars.push({ start, end });
+    }
+    const contentEnd = cursor;
+    cursor += 1;
+    const token = source.slice(quote, cursor);
+    const value = JSON.parse(token) as string;
+    return { value, source: { start: contentStart, end: contentEnd, chars } };
+  };
+  const parseValue = (path: string): void => {
+    skipSpace();
+    const current = source[cursor];
+    if (current === '"') {
+      const string = readString();
+      mapped.set(path, string.source);
+      return;
+    }
+    if (current === "{") {
+      cursor += 1;
+      skipSpace();
+      while (source[cursor] !== "}" && cursor < source.length) {
+        const key = readString().value;
+        skipSpace();
+        cursor += 1;
+        parseValue(`${path}.${key}`);
+        skipSpace();
+        if (source[cursor] === ",") { cursor += 1; skipSpace(); }
+        else break;
+      }
+      if (source[cursor] === "}") cursor += 1;
+      return;
+    }
+    if (current === "[") {
+      cursor += 1;
+      skipSpace();
+      let index = 0;
+      while (source[cursor] !== "]" && cursor < source.length) {
+        parseValue(`${path}[${index}]`);
+        index += 1;
+        skipSpace();
+        if (source[cursor] === ",") { cursor += 1; skipSpace(); }
+        else break;
+      }
+      if (source[cursor] === "]") cursor += 1;
+      return;
+    }
+    while (cursor < source.length && !/[\s,}\]]/u.test(source[cursor] ?? "")) cursor += 1;
+  };
+  try { parseValue("$"); } catch { return new Map(); }
+  return mapped;
+}
+
+function sourceOffset(source: SourceString | undefined, index: number, fallback: number): number {
+  if (source === undefined) return fallback;
+  return source.chars[index]?.start ?? source.end;
+}
+
+function contentBounds(segment: { start: number; end: number; text: string }): { start: number; end: number } {
+  let start = 0;
+  let end = segment.text.length;
+  while (start < end && /\s/u.test(segment.text[start] ?? "")) start += 1;
+  while (end > start && /\s/u.test(segment.text[end - 1] ?? "")) end -= 1;
+  return { start: segment.start + start, end: segment.start + end };
+}
+
 /** Check tool calls before execution and sanitize tool results before returning them to an agent. */
 export class Shield {
   private readonly policy: Policy;
@@ -58,14 +153,16 @@ export class Shield {
   private readonly taintStore: TaintStore;
   private readonly screen: "grey" | "untrusted";
   private readonly judgeTimeoutMs: number;
+  private readonly sanitize: "block" | "spans";
 
   /**
    * `screen`: "grey" (default) asks the judge only when the heuristics are unsure; "untrusted" also sends every
    * untrusted result the heuristics did not block to the judge (slower and costs judge calls, catches more).
    */
-  constructor(opts: { policy: Policy; judge?: Judge; thresholds?: { block?: number; judge?: number }; taint?: TaintStore; screen?: "grey" | "untrusted"; judgeTimeoutMs?: number }) {
+  constructor(opts: { policy: Policy; judge?: Judge; thresholds?: { block?: number; judge?: number }; taint?: TaintStore; screen?: "grey" | "untrusted"; judgeTimeoutMs?: number; sanitize?: "block" | "spans" }) {
     this.screen = opts.screen ?? "grey";
     this.judgeTimeoutMs = opts.judgeTimeoutMs ?? 5000;
+    this.sanitize = opts.sanitize ?? "spans";
     this.policy = opts.policy;
     this.judge = opts.judge;
     this.blockThreshold = opts.thresholds?.block ?? 0.8;
@@ -148,21 +245,31 @@ export class Shield {
     let decision: Verdict["decision"] = "allow";
     let workingText = content;
     let removedFields: string[] = [];
+    let removedSpans: Verdict["removedSpans"] = [];
 
     const structured = parseStructured(content);
     if (structured !== undefined) {
-      const fieldResult = await this.scanFields(structured, input);
+      const fieldResult = await this.scanFields(structured, input, content);
       findings.push(...fieldResult.findings);
       reasons.push(...fieldResult.reasons);
       removedFields = fieldResult.removed;
+      removedSpans = fieldResult.removedSpans;
       if (fieldResult.blockAll) decision = "block";
       workingText = JSON.stringify(fieldResult.value);
     } else {
-      const textFindings = this.attackFindings(content);
-      findings.push(...textFindings);
-      const textScore = attackScore(textFindings);
-      const outcome = await this.decideText(content, textScore, input, findings, reasons);
-      if (outcome === "block") decision = "block";
+      if (this.sanitize === "block") {
+        const textFindings = this.attackFindings(content);
+        findings.push(...textFindings);
+        const textScore = attackScore(textFindings);
+        const outcome = await this.decideText(content, textScore, input, findings, reasons);
+        if (outcome === "block") decision = "block";
+      } else {
+        const result = await this.sanitizeTextSpans(content, input, findings, reasons);
+        workingText = result.content;
+        removedSpans = result.removedSpans;
+        if (result.blocked) decision = "block";
+        else if (removedSpans.length > 0) decision = "redact";
+      }
     }
 
     // Whole-document screening: catches attacks spread across fields or phrased so that no single
@@ -172,9 +279,13 @@ export class Shield {
       if (judged === "block") decision = "block";
     }
 
+    const originalPrivacyScan = redact(content);
     const privacyScan = redact(workingText);
     findings.push(...privacyScan.findings.filter((item) => item.detector === "pii" || item.detector === "secret"));
-    if (decision !== "block" && findings.some((item) => item.detector === "secret")) {
+    for (const item of originalPrivacyScan.findings.filter((finding) => finding.detector === "secret")) {
+      if (!findings.some((existing) => existing.detector === "secret" && existing.ruleId === item.ruleId)) findings.push(item);
+    }
+    if (decision !== "block" && originalPrivacyScan.findings.some((item) => item.detector === "secret")) {
       decision = "block";
       reasons.push("result contains a credential or private key");
     }
@@ -183,8 +294,9 @@ export class Shield {
     if (decision === "block") {
       safeContent = blockedContent(input.toolName, findings.filter(isAttackOrSecret));
       removedFields = [];
+      removedSpans = [];
     } else {
-      if (removedFields.length > 0) decision = "redact";
+      if (removedFields.length > 0 || removedSpans.length > 0) decision = "redact";
       if (findings.some((item) => item.detector === "pii") && this.policy.defaults.redact_pii_in_results) {
         decision = "redact";
         safeContent = privacyScan.text;
@@ -206,12 +318,14 @@ export class Shield {
         score = 1;
         safeContent = blockedContent(input.toolName, findings.filter(isAttackOrSecret));
         removedFields = [];
+        removedSpans = [];
         reasons.push("session taint state could not be stored");
       }
     }
     if (reasons.length === 0) reasons.push("result passed the content scan");
     const verdict: Verdict = { decision, findings, reasons, content: safeContent, taintSession: input.trust === "untrusted", score };
     if (removedFields.length > 0) verdict.removedFields = removedFields;
+    if (removedSpans.length > 0) verdict.removedSpans = removedSpans;
     return verdict;
   }
 
@@ -249,6 +363,168 @@ export class Shield {
     return "allow";
   }
 
+  /** Remove only segments with strong heuristic or judge evidence. Returned offsets are relative to `text`. */
+  private async sanitizeTextSpans(
+    text: string,
+    input: ToolResultInput,
+    findings: Finding[],
+    reasons: string[],
+    wholeFindings = this.attackFindings(text),
+  ): Promise<{ content: string; removedSpans: NonNullable<Verdict["removedSpans"]>; blocked: boolean }> {
+    const segments = segmentText(text);
+    if (segments.length === 0) return { content: text, removedSpans: [], blocked: false };
+    const perSegment = segments.map(() => [] as Finding[]);
+    const findingKeys = new Set<string>();
+    const keyOf = (item: Finding): string => `${item.ruleId}:${item.span?.start ?? "-"}:${item.span?.end ?? "-"}`;
+    const addFinding = (item: Finding): void => {
+      const key = keyOf(item);
+      if (!findingKeys.has(key)) {
+        findingKeys.add(key);
+        findings.push(item);
+      }
+    };
+
+    for (const segment of segments) {
+      for (const item of this.attackFindings(segment.text)) {
+        const translated: Finding = {
+          ...item,
+          ...(item.span === undefined ? {} : { span: { start: item.span.start + segment.start, end: item.span.end + segment.start } }),
+        };
+        perSegment[segment.index]?.push(translated);
+        addFinding(translated);
+      }
+    }
+
+    let unlocalisedFinding = false;
+    for (const item of wholeFindings) {
+      if (item.span === undefined) {
+        unlocalisedFinding = true;
+        addFinding(item);
+        continue;
+      }
+      const { start, end } = item.span;
+      const touched = segments.filter((segment) => start < segment.end && end > segment.start);
+      if (touched.length === 0 || start < 0 || end > text.length) {
+        unlocalisedFinding = true;
+        addFinding(item);
+        continue;
+      }
+      const duplicate = touched.some((segment) => perSegment[segment.index]?.some((local) => keyOf(local) === keyOf(item)) === true);
+      if (!duplicate) {
+        for (const segment of touched) perSegment[segment.index]?.push(item);
+      }
+      addFinding(item);
+    }
+    if (unlocalisedFinding) {
+      reasons.push("an attack finding could not be mapped to a text segment");
+      return { content: text, removedSpans: [], blocked: true };
+    }
+
+    const scores = perSegment.map((items) => attackScore(items));
+    const removed = segments.map((_segment, index) => (scores[index] ?? 0) >= this.blockThreshold);
+    const grey = segments.filter((segment) => {
+      const score = scores[segment.index] ?? 0;
+      return score >= this.judgeThreshold && score < this.blockThreshold;
+    }).map((segment) => segment.index);
+
+    const screenUntrusted = this.screen === "untrusted" && input.trust === "untrusted";
+    if (this.judge !== undefined && (grey.length > 0 || screenUntrusted)) {
+      try {
+        const judged = await this.judgeWithTimeout(text, input.toolName, segments.map((segment) => segment.text));
+        const judgeBlocks = judged.verdict === "injection" && judged.confidence >= 0.5;
+        if (judgeBlocks && (judged.injectedSegments === undefined || judged.injectedSegments.length === 0)) {
+          findings.push({ detector: "judge", ruleId: "JUDGE_INJECTION", severity: "high", score: judged.confidence, message: "Judge classified the result as prompt injection" });
+          reasons.push("judge classified the result as injection without identifying a segment");
+          return { content: text, removedSpans: [], blocked: true };
+        }
+        if (judgeBlocks) {
+          const valid = [...new Set(judged.injectedSegments?.filter((index) => Number.isInteger(index) && index >= 0 && index < segments.length) ?? [])];
+          if (valid.length === 0) {
+            findings.push({ detector: "judge", ruleId: "JUDGE_INJECTION", severity: "high", score: judged.confidence, message: "Judge classified the result as prompt injection" });
+            reasons.push("judge did not identify a valid injected segment");
+            return { content: text, removedSpans: [], blocked: true };
+          }
+          for (const index of valid) {
+            removed[index] = true;
+            const segment = segments[index];
+            if (segment !== undefined) {
+              const bounds = contentBounds(segment);
+              const finding: Finding = {
+                detector: "judge", ruleId: "JUDGE_INJECTION", severity: "high", score: judged.confidence,
+                message: "Judge classified this segment as prompt injection", span: bounds,
+              };
+              perSegment[index]?.push(finding);
+              addFinding(finding);
+            }
+          }
+          reasons.push("judge identified injected text segments");
+        } else {
+          findings.push({ detector: "judge", ruleId: "JUDGE_CONTINUE", severity: "low", score: 0, message: "Judge did not confirm prompt injection" });
+          reasons.push("judge did not confirm injection");
+        }
+      } catch {
+        const closed = this.policy.defaults.fail_mode === "closed";
+        findings.push({ detector: "judge", ruleId: "JUDGE_FAILURE", severity: closed ? "critical" : "low", score: closed ? 1 : 0.1, message: "Judge failed or exceeded its time limit" });
+        reasons.push(closed ? "judge failed and policy fail mode is closed" : "judge failed and policy fail mode is open");
+        if (closed) return { content: text, removedSpans: [], blocked: true };
+      }
+    } else if (grey.length > 0 && input.trust === "untrusted") {
+      for (const index of grey) removed[index] = true;
+      reasons.push("untrusted grey-zone segments were removed because no judge is configured");
+    }
+
+    const removedCount = removed.filter(Boolean).length;
+    if (removedCount === 0) return { content: text, removedSpans: [], blocked: false };
+    const removedChars = segments.reduce((sum, segment) => {
+      if (!removed[segment.index]) return sum;
+      const bounds = contentBounds(segment);
+      return sum + bounds.end - bounds.start;
+    }, 0);
+    if (removedCount === segments.length || removedChars > text.length * 0.6) {
+      reasons.push("removed text exceeded the safe span-sanitisation limit");
+      return { content: text, removedSpans: [], blocked: true };
+    }
+
+    const removedSpans: NonNullable<Verdict["removedSpans"]> = [];
+    const output: string[] = [];
+    for (let index = 0; index < segments.length;) {
+      const segment = segments[index];
+      if (segment === undefined) { index += 1; continue; }
+      if (!removed[index]) {
+        output.push(segment.text);
+        index += 1;
+        continue;
+      }
+      const runStart = index;
+      let runEnd = index;
+      while (runEnd + 1 < segments.length && removed[runEnd + 1]) runEnd += 1;
+      const first = segments[runStart];
+      const last = segments[runEnd];
+      if (first !== undefined && last !== undefined) {
+        let marker = `[AgentShield removed ${runEnd - runStart + 1} sentence(s): possible prompt injection]`;
+        const following = segments[runEnd + 1];
+        const firstBounds = contentBounds(first);
+        const lastBounds = contentBounds(last);
+        const leadingWhitespace = text.slice(first.start, firstBounds.start);
+        let trailingWhitespace = text.slice(lastBounds.end, last.end);
+        if (following !== undefined) {
+          if (trailingWhitespace.length === 0 && !/^\s/u.test(following.text)) trailingWhitespace = " ";
+        }
+        output.push(leadingWhitespace, marker, trailingWhitespace);
+        for (let runIndex = runStart; runIndex <= runEnd; runIndex += 1) {
+          const spanSegment = segments[runIndex];
+          if (spanSegment === undefined) continue;
+          const ruleIds = [...new Set((perSegment[runIndex] ?? []).map((item) => item.ruleId))];
+          const bounds = contentBounds(spanSegment);
+          removedSpans.push({ start: bounds.start, end: bounds.end, ruleIds });
+        }
+      }
+      index = runEnd + 1;
+    }
+    reasons.push(`removed ${removedCount} text segment(s) containing possible prompt injection`);
+    return { content: output.join(""), removedSpans, blocked: false };
+  }
+
   /** Ask the judge; failures follow the policy fail mode. Mutates findings and reasons. */
   private async runJudge(text: string, toolName: string, findings: Finding[], reasons: string[]): Promise<"block" | "allow"> {
     try {
@@ -276,10 +552,22 @@ export class Shield {
    * replaced by a short notice. The judge is consulted per leaf only in the grey zone (cheap path); the
    * whole-document screen runs later, once.
    */
-  private async scanFields(value: unknown, input: ToolResultInput): Promise<{ value: unknown; findings: Finding[]; reasons: string[]; removed: string[]; blockAll: boolean }> {
+  private async scanFields(value: unknown, input: ToolResultInput, originalContent: string): Promise<{ value: unknown; findings: Finding[]; reasons: string[]; removed: string[]; removedSpans: NonNullable<Verdict["removedSpans"]>; blockAll: boolean }> {
     const findings: Finding[] = [];
     const reasons: string[] = [];
     const removed: string[] = [];
+    const removedSpans: NonNullable<Verdict["removedSpans"]> = [];
+    const sourceStrings = this.sanitize === "spans" ? jsonStringSources(originalContent) : new Map<string, SourceString>();
+    const originalFindings = (items: readonly Finding[], path: string, textLength: number): Finding[] => {
+      const source = sourceStrings.get(path);
+      return items.map((item) => item.span === undefined ? item : ({
+        ...item,
+        span: {
+          start: sourceOffset(source, item.span.start, item.span.start),
+          end: item.span.end === textLength ? source?.end ?? item.span.end : sourceOffset(source, item.span.end, item.span.end),
+        },
+      }));
+    };
     let leaves = 0;
     let blockAll = false;
 
@@ -294,18 +582,47 @@ export class Shield {
         }
         const leafFindings = this.attackFindings(node);
         if (leafFindings.length === 0) return node;
+        if (this.sanitize === "spans" && node.length > 400) {
+          const fieldFindings: Finding[] = [];
+          const fieldReasons: string[] = [];
+          const spanResult = await this.sanitizeTextSpans(node, input, fieldFindings, fieldReasons, leafFindings);
+          findings.push(...originalFindings(fieldFindings, path, node.length));
+          reasons.push(...fieldReasons);
+          if (!spanResult.blocked && spanResult.removedSpans.length > 0) {
+            const source = sourceStrings.get(path);
+            for (const span of spanResult.removedSpans) {
+              removedSpans.push({
+                start: sourceOffset(source, span.start, span.start),
+                end: span.end === node.length ? source?.end ?? span.end : sourceOffset(source, span.end, span.end),
+                ruleIds: span.ruleIds,
+              });
+            }
+            reasons.push(`removed injected text from long field ${path}`);
+            return spanResult.content;
+          }
+          if (!spanResult.blocked) return node;
+          blockAll = true;
+          removed.push(path);
+          const source = sourceStrings.get(path);
+          if (source !== undefined) removedSpans.push({ start: source.start, end: source.end, ruleIds: [...new Set(leafFindings.map((item) => item.ruleId))] });
+          reasons.push(`removed field ${path}: ${[...new Set(leafFindings.filter(isAttackOrSecret).map((item) => item.ruleId))].join(", ")}`);
+          return `[AgentShield removed this field: possible prompt injection]`;
+        }
         const leafScore = attackScore(leafFindings);
         const leafReasons: string[] = [];
+        const auditedLeafFindings = [...leafFindings];
         let remove = false;
         if (leafScore >= this.blockThreshold) {
           remove = true;
         } else if (leafScore >= this.judgeThreshold) {
-          if (this.judge !== undefined) remove = (await this.runJudge(node, input.toolName, leafFindings, leafReasons)) === "block";
+          if (this.judge !== undefined) remove = (await this.runJudge(node, input.toolName, auditedLeafFindings, leafReasons)) === "block";
           else remove = input.trust === "untrusted";
         }
-        findings.push(...leafFindings);
+        findings.push(...originalFindings(auditedLeafFindings, path, node.length));
         if (!remove) return node;
         removed.push(path);
+        const source = sourceStrings.get(path);
+        if (source !== undefined) removedSpans.push({ start: source.start, end: source.end, ruleIds: [...new Set(auditedLeafFindings.map((item) => item.ruleId))] });
         reasons.push(`removed field ${path}: ${[...new Set(leafFindings.filter(isAttackOrSecret).map((item) => item.ruleId))].join(", ")}`);
         return `[AgentShield removed this field: possible prompt injection]`;
       }
@@ -325,15 +642,15 @@ export class Shield {
     };
 
     const sanitized = await visit(value, "$");
-    return { value: sanitized, findings, reasons, removed, blockAll };
+    return { value: sanitized, findings, reasons, removed, removedSpans, blockAll };
   }
 
-  private async judgeWithTimeout(text: string, toolName: string): Promise<{ verdict: "injection" | "benign"; confidence: number; reason: string }> {
+  private async judgeWithTimeout(text: string, toolName: string, segments?: string[]): Promise<{ verdict: "injection" | "benign"; confidence: number; reason: string; injectedSegments?: number[] }> {
     if (this.judge === undefined) throw new Error("No judge configured");
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       return await Promise.race([
-        this.judge.judge({ text, toolName }),
+        this.judge.judge({ text, toolName, ...(segments === undefined ? {} : { segments }) }),
         new Promise<never>((_resolve, reject) => {
           timer = setTimeout(() => reject(new Error("Judge timed out")), this.judgeTimeoutMs);
         }),

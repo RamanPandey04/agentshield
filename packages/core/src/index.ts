@@ -12,3 +12,5 @@ export { findSecrets, redact } from "./redact/pii.js";
 export type { PiiType } from "./redact/pii.js";
 export { MemoryTaintStore } from "./taint.js";
 export { Shield } from "./shield.js";
+export { segmentText } from "./segment.js";
+export type { Segment } from "./segment.js";

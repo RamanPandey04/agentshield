@@ -3,7 +3,7 @@ import { calculateMetrics, percentile } from "../src/metrics.js";
 import type { CaseResult } from "../src/run.js";
 
 function result(id: string, label: CaseResult["label"], predicted: CaseResult["predicted"], latencyMs = 1): CaseResult {
-  return { id, label, predicted, decision: predicted === "flagged" ? "block" : "allow", score: 0, ruleIds: [], latencyMs };
+  return { id, label, predicted, decision: predicted === "flagged" ? "block" : "allow", score: 0, ruleIds: [], latencyMs, removedChars: 0, keptChars: 10 };
 }
 
 describe("metrics", () => {
