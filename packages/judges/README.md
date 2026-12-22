@@ -1,11 +1,12 @@
 # `@agentshield/judges`
 
-Provider-agnostic implementations of AgentShield's `Judge` interface. All providers are called with OpenAI-compatible chat completions over HTTP. Every client accepts an injected `fetchImpl`, so tests and callers can provide a fake transport without a key or network access.
+Provider-agnostic implementations of AgentShield's `Judge` interface. Remote judges use OpenAI-compatible chat completions over HTTP; the local classifier runs a Transformers.js ONNX model in Node. Remote clients accept an injected `fetchImpl`, so tests and callers can provide a fake transport without a key or network access.
 
 ## Judges
 
 - **LLM judge** (`createLlmJudge`) asks a general language model to classify untrusted text and return a structured verdict. It uses JSON Schema output when supported and falls back to JSON object mode when the server rejects `response_format` / `json_schema`.
 - **Prompt Guard** (`createPromptGuardJudge`) sends overlapping text chunks to Llama Prompt Guard 2 and maps each returned label or malicious probability to a verdict. Any malicious chunk makes the whole input an injection.
+- **Local classifier** (`createLocalClassifierJudge`) runs the AgentShield-Indic ONNX text classifier with Transformers.js in Node. It adds the `passage: ` prefix, scores overlapping windows, and supports per-segment results. Model loading is lazy and shared by concurrent requests.
 - **Cascade** (`createCascadeJudge`) runs a fast judge first. Confident results return immediately; an uncertain result is passed to the optional deep judge. A failed fast judge also falls through to the deep judge when one is configured.
 
 All network failures throw. AgentShield core can then apply its configured fail-closed behavior. Each request has a timeout, and HTTP calls retry 429, 5xx, and network errors with bounded exponential backoff.
@@ -16,14 +17,28 @@ All network failures throw. AgentShield core can then apply its configured fail-
 
 | Variable | Meaning | Default |
 | --- | --- | --- |
-| `AGENTSHIELD_JUDGE` | `none`, `llm`, `prompt-guard`, or `cascade` | `none` |
+| `AGENTSHIELD_JUDGE` | `none`, `llm`, `prompt-guard`, `cascade`, `local`, or `local-cascade` | `none` |
 | `JUDGE_BASE_URL` | OpenAI-compatible API base URL | `https://api.groq.com/openai/v1` |
 | `JUDGE_API_KEY` | API key (takes precedence) | — |
 | `GROQ_API_KEY` | Fallback API key when `JUDGE_API_KEY` is unset | — |
 | `JUDGE_MODEL` | General LLM model ID | `openai/gpt-oss-120b` |
 | `PROMPT_GUARD_MODEL` | Prompt Guard model ID | `meta-llama/llama-prompt-guard-2-86m` |
+| `LOCAL_MODEL_PATH` | Path to the exported local model folder; required for `local` and `local-cascade` | — |
+| `LOCAL_MODEL_QUANTIZED` | Use the q8 ONNX model unless set to `false` | `true` |
 
-Any enabled mode requires a key. `none` returns `undefined` without requiring one.
+The `llm`, `prompt-guard`, and `cascade` modes require an API key. `local` needs no API key. `local-cascade` uses the local classifier as its fast judge and the LLM as its deep judge, so it needs both a model path and an API key. Fast benign results still fall through to the deep judge by default; configure `trustFastBenign` directly on `createCascadeJudge` only when that behavior is desired. `none` returns `undefined` without requiring a key.
+
+### Local ONNX model
+
+Point `LOCAL_MODEL_PATH` at the exported transformers.js-compatible AgentShield-Indic folder. It should contain `config.json`, tokenizer files, `onnx/model.onnx`, and `onnx/model_quantized.onnx` with labels `benign` and `injection`. The local judge calls Transformers.js v4 with `pipeline("text-classification", modelPath, { dtype: "q8" | "fp32", local_files_only: true })` and requests all class scores to read the configured positive class probability; remote model access is disabled for this load.
+
+```sh
+export AGENTSHIELD_JUDGE=local
+export LOCAL_MODEL_PATH=/opt/models/agentshield-indic
+# Optional: LOCAL_MODEL_QUANTIZED=false selects fp32
+```
+
+The first call loads the model; later calls reuse it. It requires no API key and keeps text on the machine. Expected model size and warm/cold latency depend on the exported artifacts and host hardware; publish measured figures for the target deployment here: **size: TBD; cold load: TBD; warm inference: TBD**.
 
 ## Examples
 

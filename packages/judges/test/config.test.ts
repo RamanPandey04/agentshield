@@ -19,6 +19,16 @@ describe("judgeFromEnv", () => {
     expect(judgeFromEnv({ AGENTSHIELD_JUDGE: "cascade", JUDGE_API_KEY: "key" })).toBeDefined();
   });
 
+  it("creates local mode without an API key and requires the local model path", () => {
+    expect(judgeFromEnv({ AGENTSHIELD_JUDGE: "local", LOCAL_MODEL_PATH: "./model" })).toBeDefined();
+    expect(() => judgeFromEnv({ AGENTSHIELD_JUDGE: "local" })).toThrow("LOCAL_MODEL_PATH");
+  });
+
+  it("creates local-cascade with the local model as fast judge", () => {
+    expect(judgeFromEnv({ AGENTSHIELD_JUDGE: "local-cascade", LOCAL_MODEL_PATH: "./model", JUDGE_API_KEY: "key" })).toBeDefined();
+    expect(() => judgeFromEnv({ AGENTSHIELD_JUDGE: "local-cascade", LOCAL_MODEL_PATH: "./model" })).toThrow("JUDGE_API_KEY");
+  });
+
   it("uses provider and model overrides", () => {
     const judge = judgeFromEnv({
       AGENTSHIELD_JUDGE: "llm", JUDGE_API_KEY: "key", JUDGE_BASE_URL: "https://custom.invalid/v1", JUDGE_MODEL: "custom-model",
