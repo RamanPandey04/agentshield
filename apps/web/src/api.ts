@@ -49,6 +49,28 @@ export interface BenchmarkSummary {
   notes?: string;
 }
 
+export interface LeaderboardMetrics {
+  precision: number | null;
+  recall: number | null;
+  f1: number | null;
+  fpr: number | null;
+  p95_ms: number | null;
+  n: number | null;
+}
+
+export interface LeaderboardRow {
+  key: string;
+  name: string;
+  model: string;
+  sets: Record<string, LeaderboardMetrics | Record<string, LeaderboardMetrics> | null>;
+}
+
+export interface LeaderboardSummary {
+  generatedAt: string | null;
+  testSets: Record<string, { description: string }>;
+  rows: LeaderboardRow[];
+}
+
 export interface PlaygroundConfig {
   turnstileSiteKey: string;
   turnstile: 'enabled' | 'disabled';
@@ -174,6 +196,47 @@ export function parseBenchmark(value: unknown): BenchmarkSummary {
   };
 }
 
+function nullableNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function parseLeaderboardMetrics(value: unknown): LeaderboardMetrics {
+  const record = isRecord(value) ? value : {};
+  return {
+    precision: nullableNumber(record.precision),
+    recall: nullableNumber(record.recall),
+    f1: nullableNumber(record.f1),
+    fpr: nullableNumber(record.fpr),
+    p95_ms: nullableNumber(record.p95_ms),
+    n: nullableNumber(record.n),
+  };
+}
+
+export function parseLeaderboard(value: unknown): LeaderboardSummary {
+  if (!isRecord(value)) throw new Error('Leaderboard data is unavailable.');
+  const testSets: Record<string, { description: string }> = {};
+  if (isRecord(value.testSets)) {
+    for (const [key, raw] of Object.entries(value.testSets)) {
+      if (isRecord(raw)) testSets[key] = { description: stringOr(raw.description) };
+    }
+  }
+  const rows: LeaderboardRow[] = Array.isArray(value.rows)
+    ? value.rows.flatMap((raw): LeaderboardRow[] => {
+      if (!isRecord(raw) || typeof raw.key !== 'string' || typeof raw.name !== 'string' || typeof raw.model !== 'string') return [];
+      const sets: LeaderboardRow['sets'] = {};
+      if (isRecord(raw.sets)) {
+        for (const [setName, setValue] of Object.entries(raw.sets)) {
+          if (setName === 'v2-by-lang' && isRecord(setValue)) {
+            sets[setName] = Object.fromEntries(Object.entries(setValue).map(([language, metrics]) => [language, parseLeaderboardMetrics(metrics)]));
+          } else sets[setName] = setValue === null || setValue === undefined ? null : parseLeaderboardMetrics(setValue);
+        }
+      }
+      return [{ key: raw.key, name: raw.name, model: raw.model, sets }];
+    })
+    : [];
+  return { generatedAt: typeof value.generatedAt === 'string' ? value.generatedAt : null, testSets, rows };
+}
+
 async function readJson(response: Response): Promise<unknown> {
   try {
     return await response.json() as unknown;
@@ -222,6 +285,13 @@ export async function loadBenchmark(fetcher: Fetcher = fetch): Promise<Benchmark
   const payload = await readJson(response);
   if (!response.ok) throw new ApiError(messageFrom(payload, 'Benchmark data is unavailable.'), response.status);
   return parseBenchmark(payload);
+}
+
+export async function loadLeaderboard(fetcher: Fetcher = fetch): Promise<LeaderboardSummary> {
+  const response = await fetcher('/api/leaderboard', { headers: { accept: 'application/json' } });
+  const payload = await readJson(response);
+  if (!response.ok) throw new ApiError(messageFrom(payload, 'Leaderboard data is unavailable.'), response.status);
+  return parseLeaderboard(payload);
 }
 
 export async function loadConfig(fetcher: Fetcher = fetch): Promise<PlaygroundConfig> {

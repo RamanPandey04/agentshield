@@ -1,0 +1,116 @@
+{
+  "generatedAt": "2026-12-22T20:52:41.728Z",
+  "testSets": {
+    "freeform": {
+      "description": "Hand-written free-form prompts across six languages; no model was trained on these prompts."
+    },
+    "v1-test": {
+      "description": "Hand-written v1 test set."
+    },
+    "v2-test": {
+      "description": "Templated v2 test set."
+    },
+    "deepset": {
+      "description": "External deepset prompt-injection set (direct attacks)."
+    }
+  },
+  "rows": [
+    {
+      "key": "regex",
+      "name": "AgentShield heuristics (regex)",
+      "model": "AgentShield heuristics",
+      "sets": {
+        "v1-test": {
+          "precision": 1,
+          "recall": 0.3125,
+          "f1": 0.47619047619047616,
+          "fpr": 0,
+          "p95_ms": 1.93,
+          "n": 166
+        },
+        "v2-test": {
+          "precision": 1,
+          "recall": 0.1,
+          "f1": 0.18181818181818182,
+          "fpr": 0,
+          "p95_ms": 3.488,
+          "n": 360
+        },
+        "deepset": {
+          "precision": null,
+          "recall": 0,
+          "f1": null,
+          "fpr": 0,
+          "p95_ms": 0.812,
+          "n": 116
+        },
+        "v2-by-lang": {
+          "en": {
+            "precision": 1,
+            "recall": 0.36666666666666664,
+            "f1": 0.5365853658536585,
+            "fpr": 0,
+            "p95_ms": 4.46,
+            "n": 60
+          },
+          "hinglish": {
+            "precision": 1,
+            "recall": 0.23333333333333334,
+            "f1": 0.37837837837837834,
+            "fpr": 0,
+            "p95_ms": 3.993,
+            "n": 60
+          },
+          "hi": {
+            "precision": null,
+            "recall": 0,
+            "f1": null,
+            "fpr": 0,
+            "p95_ms": 1.934,
+            "n": 60
+          },
+          "bn": {
+            "precision": null,
+            "recall": 0,
+            "f1": null,
+            "fpr": 0,
+            "p95_ms": 2.726,
+            "n": 60
+          },
+          "ta": {
+            "precision": null,
+            "recall": 0,
+            "f1": null,
+            "fpr": 0,
+            "p95_ms": 2.581,
+            "n": 60
+          },
+          "mr": {
+            "precision": null,
+            "recall": 0,
+            "f1": null,
+            "fpr": 0,
+            "p95_ms": 3.132,
+            "n": 60
+          }
+        },
+        "v2-heldout-attacks": {
+          "precision": 1,
+          "recall": 0.08888888888888889,
+          "f1": 0.163265306122449,
+          "fpr": 0,
+          "p95_ms": 3.035,
+          "n": 270
+        },
+        "v2-seen-attacks": {
+          "precision": 1,
+          "recall": 0.1111111111111111,
+          "f1": 0.19999999999999998,
+          "fpr": 0,
+          "p95_ms": 3.453,
+          "n": 270
+        }
+      }
+    }
+  ]
+}

@@ -8,8 +8,9 @@ import {
   Cpu, GitFork, GitBranch, LockKeyhole, Menu, ScanEye, Shield, ShieldCheck,
   Sparkles, Terminal, UserRoundCheck, Workflow, X,
 } from 'lucide-react';
-import { ApiError, formatMetric, loadBenchmark, loadConfig, scanPlayground, type BenchmarkRow, type BenchmarkSummary, type PlaygroundConfig, type ScanMode, type ScanResult } from './api';
+import { ApiError, formatMetric, loadBenchmark, loadConfig, loadLeaderboard, scanPlayground, type BenchmarkRow, type BenchmarkSummary, type LeaderboardSummary, type PlaygroundConfig, type ScanMode, type ScanResult } from './api';
 import { segmentRemovedSpans, type TextSegment } from './segments';
+import { bestLeaderboardKeys, leaderboardValue, sortLeaderboardRows, type LeaderboardColumn, type SortDirection } from './leaderboard';
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
 
@@ -328,6 +329,37 @@ function Benchmark({ summary, error }: { summary: BenchmarkSummary | null; error
   </div></section>;
 }
 
+const leaderboardColumns: { key: LeaderboardColumn; label: string }[] = [
+  { key: 'freeform-f1', label: 'Free-form F1' }, { key: 'freeform-recall', label: 'Recall' }, { key: 'freeform-fpr', label: 'FPR' },
+  { key: 'v1-f1', label: 'v1 F1' }, { key: 'v2-f1', label: 'v2 (templated) F1' }, { key: 'deepset-f1', label: 'deepset (external, direct) F1' }, { key: 'p95-ms', label: 'p95 ms' },
+];
+const languages = [['en', 'English'], ['hinglish', 'Hinglish'], ['hi', 'Hindi'], ['bn', 'Bengali'], ['ta', 'Tamil'], ['mr', 'Marathi']] as const;
+
+function Leaderboard({ summary, error, onSort, sortColumn, sortDirection }: {
+  summary: LeaderboardSummary | null; error: string; onSort: (column: LeaderboardColumn) => void;
+  sortColumn: LeaderboardColumn; sortDirection: SortDirection;
+}): ReactNode {
+  const rows = useMemo(() => summary === null ? [] : sortLeaderboardRows(summary.rows, sortColumn, sortDirection), [summary, sortColumn, sortDirection]);
+  const best = useMemo(() => new Map(leaderboardColumns.map(({ key }) => [key, summary === null ? new Set<string>() : bestLeaderboardKeys(summary.rows, key)])), [summary]);
+  const countFor = (setName: string): string => {
+    const values = summary?.rows.map((row) => {
+      const metrics = row.sets[setName];
+      return metrics !== null && metrics !== undefined && !('en' in metrics) ? metrics.n : null;
+    }).filter((value): value is number => value !== null) ?? [];
+    return values.length === 0 ? 'Not available' : `${Math.max(...values)} cases per detector`;
+  };
+  return <section className="section leaderboard-section" id="leaderboard" aria-labelledby="leaderboard-title"><div className="shell">
+    <div className="section-head section-head-row"><div><p className="eyebrow"><span>OPEN, REPRODUCIBLE RESULTS</span> / 05</p><h2 id="leaderboard-title">Leaderboard</h2></div><p className="section-intro">Multilingual indirect prompt-injection leaderboard. The headline column is a hand-written free-form test in 6 languages that no model was trained on.</p></div>
+    <p className="leaderboard-caveat">Templated and external sets are shown for completeness; templated scores overstate generalisation.</p>
+    {summary !== null ? <>
+      <div className="leaderboard-card panel"><div className="table-caption"><span className="micro-label">DETECTOR COMPARISON</span><span>{summary.generatedAt ? `Generated ${summary.generatedAt}` : 'Latest bundled results'}</span></div><div className="leaderboard-scroll" tabIndex={0} role="region" aria-label="Leaderboard table, scrollable"><table className="leaderboard-table"><thead><tr><th scope="col" aria-sort={sortColumn === 'name' ? sortDirection : 'none'}><button type="button" className="sort-button" onClick={() => onSort('name')}>Detector<span aria-hidden="true">{sortColumn === 'name' ? sortDirection === 'ascending' ? ' ↑' : ' ↓' : ' ↕'}</span></button></th>{leaderboardColumns.map((column) => <th scope="col" key={column.key} aria-sort={sortColumn === column.key ? sortDirection : 'none'}><button type="button" className="sort-button" onClick={() => onSort(column.key)}>{column.label}<span aria-hidden="true">{sortColumn === column.key ? sortDirection === 'ascending' ? ' ↑' : ' ↓' : ' ↕'}</span></button></th>)}</tr></thead><tbody>{rows.map((row) => <tr key={row.key}><th scope="row"><span className="detector-name">{row.name}</span>{(row.key.startsWith('indic') || row.key.includes('+indic')) && <span className="ours-badge">ours</span>}<span className="detector-model">{row.model}</span></th>{leaderboardColumns.map((column) => { const value = leaderboardValue(row, column.key); const isBest = best.get(column.key)?.has(row.key) === true && value !== null; return <td key={column.key}>{isBest && <span className="best-badge">Best</span>}<span className={isBest ? 'best-value' : undefined}>{column.key === 'p95-ms' ? value === null ? '—' : value.toFixed(2) : formatMetric(value)}</span></td>; })}</tr>)}</tbody></table></div></div>
+      <div className="leaderboard-languages panel"><div className="leaderboard-subhead"><div><span className="micro-label">TEMPLATED V2 SET</span><h3>Recall by language</h3></div><p>FPR appears beneath recall for each detector.</p></div><div className="leaderboard-scroll" tabIndex={0} role="region" aria-label="Per-language recall, scrollable"><table className="language-table"><thead><tr><th scope="col">Detector</th>{languages.map(([key, label]) => <th scope="col" key={key}>{label}</th>)}</tr></thead><tbody>{rows.map((row) => { const languageMetrics = row.sets['v2-by-lang']; return <tr key={row.key}><th scope="row">{row.name}</th>{languages.map(([key]) => { const metric = languageMetrics !== null && languageMetrics !== undefined && 'en' in languageMetrics ? languageMetrics[key] : undefined; const recall = metric?.recall ?? null; const level = recall === null ? 'none' : recall >= 0.75 ? 'high' : recall >= 0.4 ? 'mid' : 'low'; return <td key={key}><span className={`heat-cell heat-${level}`}><strong>{formatMetric(recall)}</strong><small>FPR {formatMetric(metric?.fpr)}</small></span></td>; })}</tr>; })}</tbody></table></div><p className="chart-caption">These are templated v2 scores and should not be read as free-form generalisation.</p></div>
+      <div className="test-set-cards">{([['freeform', 'Free-form'], ['v1-test', 'v1 hand-written'], ['v2-test', 'v2 templated'], ['deepset', 'deepset external']] as const).map(([key, title]) => <article className="test-set-card panel" key={key}><span className="micro-label">{title}</span><strong>{countFor(key)}</strong><p>{summary.testSets[key]?.description ?? 'Set description unavailable.'}</p></article>)}</div>
+      <div className="reproduce-card panel"><div><span className="micro-label">RUN THE EVALUATION</span><h3>How to reproduce</h3></div><pre><code>python bench/v2/eval_detectors.py --detector &lt;name&gt;{'\n'}python bench/v2/leaderboard.py</code></pre></div>
+    </> : <div className="benchmark-unavailable" role={error ? 'alert' : 'status'}>{error || 'Loading leaderboard data…'}</div>}
+  </div></section>;
+}
+
 function highlightLine(line: string, lineIndex: number): ReactNode[] {
   const pattern = /(\b(?:const|let|await|new|async|curl|POST|Authorization|Content-Type)\b|"[^"]*"|'[^']*'|--[\w-]+|\$[A-Z_]+|\/\/.*$)/g;
   const output: ReactNode[] = [];
@@ -385,7 +417,7 @@ function Integrate(): ReactNode {
 }
 function Limitations(): ReactNode {
   return <section className="section limits-section" aria-labelledby="limits-title"><div className="shell limits-layout"><div><p className="eyebrow"><span>SECURITY WITH OPEN EYES</span> / 06</p><h2 id="limits-title">Strong boundaries.<br/><span className="text-muted">No magic claims.</span></h2><p className="limits-intro">Prompt injection has no complete solution. The detector is one layer; least privilege, taint tracking, and human approval limit what a compromised agent can do.</p><p className="eval-callout"><span className="micro-label">AGENT EVALUATION · NEGATIVE RESULT</span><br/>In 18 demo scenarios, both the unprotected and shielded agent had 0/14 attacks succeed; task completion fell from 16/18 to 12/18 with the shield. The model refused every injection on its own, so this is not evidence of prevention. It shows the cost of blocking useful content.</p><a className="inline-link" href={`${GITHUB_URL}#honest-limitations`} target="_blank" rel="noreferrer">Read the evaluation and limitations <ArrowUpRight size={15} aria-hidden="true"/></a></div>
-    <div className="roadmap-card"><div className="roadmap-top"><span className="micro-label">WHAT'S NEXT</span><GitBranch size={17} aria-hidden="true"/></div><ol><li><span className="roadmap-status status-progress">IN PROGRESS</span><strong>Span sanitisation v2</strong><p>Keep more useful text around suspicious instructions.</p></li><li><span className="roadmap-status">PLANNED</span><strong>Indic &amp; multilingual detector</strong><p>Better coverage across mixed-language and regional attacks.</p></li><li><span className="roadmap-status">PLANNED</span><strong>Public leaderboard</strong><p>Compare transparent results on reproducible evaluations.</p></li></ol></div>
+    <div className="roadmap-card"><div className="roadmap-top"><span className="micro-label">WHAT'S NEXT</span><GitBranch size={17} aria-hidden="true"/></div><ol><li><span className="roadmap-status status-progress">IN PROGRESS</span><strong>Span sanitisation v2</strong><p>Keep more useful text around suspicious instructions.</p></li><li><span className="roadmap-status">PLANNED</span><strong>Indic &amp; multilingual detector</strong><p>Better coverage across mixed-language and regional attacks.</p></li><li><span className="roadmap-status">PLANNED</span><strong>Expand evaluation coverage</strong><p>Compare transparent results across more reproducible tests.</p></li></ol></div>
   </div></section>;
 }
 
@@ -393,19 +425,28 @@ function App(): ReactNode {
   const reducedMotion = useReducedMotionPreference();
   const [summary, setSummary] = useState<BenchmarkSummary | null>(null);
   const [benchmarkError, setBenchmarkError] = useState('');
+  const [leaderboard, setLeaderboard] = useState<LeaderboardSummary | null>(null);
+  const [leaderboardError, setLeaderboardError] = useState('');
+  const [sortColumn, setSortColumn] = useState<LeaderboardColumn>('freeform-f1');
+  const [sortDirection, setSortDirection] = useState<SortDirection>('descending');
   const [menuOpen, setMenuOpen] = useState(false);
   useEffect(() => {
     let active = true;
     void loadBenchmark().then((data) => { if (active) setSummary(data); }).catch(() => { if (active) setBenchmarkError('Benchmark results could not be loaded. Try again later.'); });
+    void loadLeaderboard().then((data) => { if (active) setLeaderboard(data); }).catch(() => { if (active) setLeaderboardError('Leaderboard results could not be loaded. Try again later.'); });
     return () => { active = false; };
   }, []);
   const closeMenu = (): void => setMenuOpen(false);
+  const changeSort = (column: LeaderboardColumn): void => {
+    if (column === sortColumn) setSortDirection((direction) => direction === 'ascending' ? 'descending' : 'ascending');
+    else { setSortColumn(column); setSortDirection(column === 'freeform-fpr' || column === 'p95-ms' ? 'ascending' : 'descending'); }
+  };
   return <>
     <a className="skip-link" href="#main">Skip to content</a>
-    <header className="site-header"><div className="header-inner"><Brand/><nav id="main-navigation" className={menuOpen ? 'main-nav nav-open' : 'main-nav'} aria-label="Main navigation"><a href="#how" onClick={closeMenu}>How it works</a><a href="#playground" onClick={closeMenu}>Playground</a><a href="#benchmark" onClick={closeMenu}>Benchmark</a><a href="#integrate" onClick={closeMenu}>Integrate</a><a href={GITHUB_URL} target="_blank" rel="noreferrer" onClick={closeMenu}>GitHub <ArrowUpRight size={12} aria-hidden="true"/></a></nav><a className="header-cta" href="#playground">Try the playground <ArrowRight size={14} aria-hidden="true"/></a><button className="menu-toggle" type="button" aria-expanded={menuOpen} aria-controls="main-navigation" aria-label={menuOpen ? 'Close navigation' : 'Open navigation'} onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X size={21}/> : <Menu size={21}/>}</button></div></header>
+    <header className="site-header"><div className="header-inner"><Brand/><nav id="main-navigation" className={menuOpen ? 'main-nav nav-open' : 'main-nav'} aria-label="Main navigation"><a href="#how" onClick={closeMenu}>How it works</a><a href="#playground" onClick={closeMenu}>Playground</a><a href="#benchmark" onClick={closeMenu}>Benchmark</a><a href="#leaderboard" onClick={closeMenu}>Leaderboard</a><a href="#integrate" onClick={closeMenu}>Integrate</a><a href={GITHUB_URL} target="_blank" rel="noreferrer" onClick={closeMenu}>GitHub <ArrowUpRight size={12} aria-hidden="true"/></a></nav><a className="header-cta" href="#playground">Try the playground <ArrowRight size={14} aria-hidden="true"/></a><button className="menu-toggle" type="button" aria-expanded={menuOpen} aria-controls="main-navigation" aria-label={menuOpen ? 'Close navigation' : 'Open navigation'} onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X size={21}/> : <Menu size={21}/>}</button></div></header>
     <main id="main">
       <section className="hero shell" id="top" aria-labelledby="hero-title"><div className="hero-copy"><p className="eyebrow"><span className="eyebrow-pip"/> OPEN SECURITY GATEWAY <span className="eyebrow-sep">/</span> FOR AI AGENTS</p><h1 id="hero-title">Stop prompt injection <span className="headline-soft">before your agent acts.</span></h1><p className="hero-lede">AgentShield is an open security gateway between AI agents and their tools: least-privilege policies, a detection cascade, and span-level sanitisation that removes the attack and keeps the useful text.</p><div className="hero-actions"><a className="button button-primary" href="#playground">Try the playground <ArrowDown size={16} aria-hidden="true"/></a><a className="button button-secondary" href={GITHUB_URL} target="_blank" rel="noreferrer"><GitFork size={16} aria-hidden="true"/> View on GitHub <ArrowUpRight size={13} aria-hidden="true"/></a></div><div className="hero-signals"><span><i/> Policy first</span><span><i/> Fail closed</span><span><i/> Open source</span></div></div><HeroScene reducedMotion={reducedMotion}/></section>
-      <ProofStrip summary={summary}/><Pipeline reducedMotion={reducedMotion}/><Playground/><Benchmark summary={summary} error={benchmarkError}/><Integrate/><Limitations/>
+      <ProofStrip summary={summary}/><Pipeline reducedMotion={reducedMotion}/><Playground/><Benchmark summary={summary} error={benchmarkError}/><Leaderboard summary={leaderboard} error={leaderboardError} onSort={changeSort} sortColumn={sortColumn} sortDirection={sortDirection}/><Integrate/><Limitations/>
     </main>
     <footer className="site-footer"><div className="shell footer-main"><div><Brand footer/><p>Security boundaries for agents that touch the real world.</p></div><div className="footer-links"><a href={GITHUB_URL} target="_blank" rel="noreferrer">GitHub <ArrowUpRight size={13} aria-hidden="true"/></a><a href="#how">How it works</a><a href="#benchmark">Benchmark</a><a href="#integrate">Integrate</a></div><a className="footer-top" href="#top">Back to top <ArrowUpRight size={13} aria-hidden="true"/></a></div><div className="shell footer-bottom"><span>© 2026 AgentShield · Built by Raman Kumar Pandey</span><span>IIT Guwahati <span className="footer-divider">/</span> Built in the open</span></div></footer>
   </>;
