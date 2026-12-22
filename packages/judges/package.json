@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@agentshield/core": "workspace:*",
+    "@huggingface/transformers": "^4.3.2",
     "zod": "^4.1.12"
   }
 }
