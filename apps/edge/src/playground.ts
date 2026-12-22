@@ -179,6 +179,16 @@ export function createPlaygroundApp(dependencies: PlaygroundDependencies = {}): 
     }
   });
 
+  app.get("/api/leaderboard", async (context) => {
+    try {
+      const data = await import("./leaderboard-summary.json", { with: { type: "json" } });
+      context.header("Cache-Control", "public, max-age=300");
+      return context.json(data.default);
+    } catch {
+      return context.json(apiError("LEADERBOARD_UNAVAILABLE", "Leaderboard data is unavailable"), 503);
+    }
+  });
+
   app.post("/api/playground/scan", async (context) => {
     let untrustedBody: unknown;
     try {
