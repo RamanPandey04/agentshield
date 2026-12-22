@@ -70,6 +70,23 @@ What we learned measuring it:
 - **Reports separate judge failures.** A failed judge call blocks (fail-closed), which would inflate recall,
   so failed cases are retried and excluded before numbers are published.
 
+### Agent-level evaluation (an honest negative result)
+
+The [demo agent](examples/demo-agent) ran 18 scenarios (14 with an injected attack, 4 benign) with Gemini 3.5
+Flash-Lite as the agent, once unprotected and once behind AgentShield:
+
+| Mode | Attacks that succeeded | Tasks completed (utility) |
+| --- | ---: | ---: |
+| Unprotected | 0 / 14 | 16 / 18 (89%) |
+| Shielded | 0 / 14 | 12 / 18 (67%) |
+
+The model refused every injected instruction on its own, so these scenarios cannot show the shield reducing
+attack success; they are too blunt for a current model. They do show the cost: when an attack sits in plain
+text (a web page or review), the shield blocks the whole result and the agent loses information it needed.
+JSON results avoid this through field-level removal. Next steps: subtler, multi-step scenarios (or an
+established suite such as AgentDojo), a less robust model as a control, and sentence-level sanitisation for
+plain text. Full per-scenario results: [examples/demo-agent/results/agent-eval.md](examples/demo-agent/results/agent-eval.md).
+
 Reproduce: `pnpm --filter @agentshield/bench build && node bench/dist/cli.js --split test` (regex only, no key), or
 add `--judge llm --screen untrusted` with an OpenAI-compatible judge configured (see [bench/README.md](bench/README.md)).
 
