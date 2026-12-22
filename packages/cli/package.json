@@ -1,0 +1,18 @@
+{
+  "name": "agentshield",
+  "version": "0.2.0",
+  "description": "AgentShield CLI: generate least-privilege policies for MCP servers, validate policies and scan text.",
+  "type": "module",
+  "bin": { "agentshield": "dist/cli.js" },
+  "files": ["dist", "templates"],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@agentshield/core": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "yaml": "^2.8.1"
+  }
+}
