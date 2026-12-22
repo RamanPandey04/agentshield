@@ -1,0 +1,17 @@
+{
+  "name": "@agentshield/demo-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "demo": "node dist/cli.js"
+  },
+  "dependencies": {
+    "@agentshield/core": "workspace:*",
+    "@agentshield/judges": "workspace:*",
+    "zod": "^4.1.12"
+  }
+}

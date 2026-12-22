@@ -98,11 +98,32 @@ importers:
         specifier: workspace:*
         version: link:../packages/core
 
+  examples/demo-agent:
+    dependencies:
+      '@agentshield/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@agentshield/judges':
+        specifier: workspace:*
+        version: link:../../packages/judges
+      zod:
+        specifier: ^4.1.12
+        version: 4.6.7
+
   packages/core:
     dependencies:
       yaml:
         specifier: ^2.8.1
         version: 2.9.1
+      zod:
+        specifier: ^4.1.12
+        version: 4.6.7
+
+  packages/judges:
+    dependencies:
+      '@agentshield/core':
+        specifier: workspace:*
+        version: link:../core
       zod:
         specifier: ^4.1.12
         version: 4.6.7
