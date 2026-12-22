@@ -292,3 +292,29 @@ Unicode, benign hard negatives), the benchmark table (regex vs regex + Prompt Gu
 Security headers: strict CSP (no inline script), `frame-ancestors 'none'`, `X-Content-Type-Options`.
 
 The Next.js dashboard is not deployed in phase 7 (it runs locally / Docker against any gateway).
+
+## Span-level sanitisation (v2)
+
+Plain-text tool results use span sanitisation by default. Core splits text at line breaks and sentence-ending
+punctuation, retains exact UTF-16 source offsets, and caps the result at 400 segments. A segment at or above the
+block threshold is removed. Grey-zone segments are sent together to the configured judge; without a judge,
+grey-zone content is removed for untrusted results and retained for trusted results. A segment-aware judge can
+return the indices of injected segments, which are removed alongside heuristic matches. A positive judge result
+without segment indices, an unlocalised finding without a span, or a judge failure under closed fail mode blocks
+the whole result.
+
+Each contiguous run of removed segments becomes one `[AgentShield removed N sentence(s): possible prompt
+injection]` marker. `Verdict.removedSpans` lists the removed source offsets and rule ids. The result is blocked
+when removed text exceeds 60 percent of the input, every segment is removed, or any secret is present. Untrusted
+results still taint the session after span removal. `sanitize: "block"` selects the original whole-result
+decision path for callers that need the previous behaviour.
+
+JSON results keep field-level sanitisation. Long string fields (over 400 characters) use span sanitisation
+within the field, while shorter poisoned fields continue to be removed as a whole. Judge requests may include
+numbered `segments`; judge responses may return zero-based `injectedSegments`. LLM judge indices are range
+checked and deduplicated, Prompt Guard classifies each supplied segment, and cascades preserve indices from the
+judge that decided the result.
+
+Benchmark cases are flagged when the result is blocked or a partial removal covers every detected attack span.
+Reports include removed and kept character counts per case and benign-text and attack-text kept percentages as
+a utility proxy.

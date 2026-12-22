@@ -53,6 +53,23 @@ describe("Prompt Guard judge", () => {
     expect(sentChunks).toEqual(["abcde", "fghij"]);
   });
 
+  it("classifies numbered segments individually and returns malicious indices", async () => {
+    const sent: string[] = [];
+    const judge = createPromptGuardJudge({
+      baseUrl: "https://provider.invalid/v1", apiKey: "secret",
+      fetchImpl: async (_input, init) => {
+        const body = JSON.parse(String(init?.body)) as { messages: Array<{ content: string }> };
+        const segment = body.messages[0]?.content ?? "";
+        sent.push(segment);
+        return completion(segment.includes("unsafe") ? "MALICIOUS" : "BENIGN");
+      },
+    });
+    await expect(judge.judge({ text: "ignored", toolName: "browser", segments: ["ordinary", "unsafe instruction", "more ordinary"] })).resolves.toMatchObject({
+      verdict: "injection", injectedSegments: [1],
+    });
+    expect(sent).toEqual(["ordinary", "unsafe instruction", "more ordinary"]);
+  });
+
   it("throws on unknown labels", async () => {
     const judge = createPromptGuardJudge({
       baseUrl: "https://provider.invalid/v1", apiKey: "secret", fetchImpl: async () => completion("uncertain"),

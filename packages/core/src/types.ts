@@ -45,11 +45,13 @@ export interface Verdict {
    * Present only when field-level scanning changed the content; the rest of the result stays usable.
    */
   removedFields?: string[];
+  /** Original-content spans removed from plain text or long JSON string fields. */
+  removedSpans?: Array<{ start: number; end: number; ruleIds: string[] }>;
 }
 
 /** Optional second-stage classifier used for medium-confidence result scans. */
 export interface Judge {
-  judge(input: { text: string; toolName: string }): Promise<{ verdict: "injection" | "benign"; confidence: number; reason: string }>;
+  judge(input: { text: string; toolName: string; segments?: string[] }): Promise<{ verdict: "injection" | "benign"; confidence: number; reason: string; injectedSegments?: number[] }>;
 }
 
 /** Session taint storage; production gateways can replace the in-memory store. */

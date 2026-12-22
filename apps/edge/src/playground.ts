@@ -263,6 +263,7 @@ export function createPlaygroundApp(dependencies: PlaygroundDependencies = {}): 
         findings: verdict.findings.map(({ ruleId, detector, severity, message }) => ({ ruleId, detector, severity, message })),
         content: preview(verdict.content, text),
         removedFields: verdict.removedFields ?? [],
+        removedSpans: verdict.removedSpans ?? [],
         degraded,
         totalMs,
       });

@@ -104,7 +104,8 @@ export function createPromptGuardJudge(options: PromptGuardOptions): Judge {
 
   return {
     async judge(input) {
-      const chunks = splitIntoChunks(input.text, {
+      const segmentMode = input.segments !== undefined;
+      const chunks = input.segments ?? splitIntoChunks(input.text, {
         ...(options.chunkChars === undefined ? {} : { chunkChars: options.chunkChars }),
         ...(options.overlapChars === undefined ? {} : { overlapChars: options.overlapChars }),
         ...(options.maxChunks === undefined ? {} : { maxChunks: options.maxChunks }),
@@ -124,7 +125,9 @@ export function createPromptGuardJudge(options: PromptGuardOptions): Judge {
       const malicious = verdicts.filter((verdict) => verdict.verdict === "injection");
       if (malicious.length > 0) {
         const strongest = malicious.reduce((best, current) => current.confidence > best.confidence ? current : best);
-        return { verdict: "injection", confidence: strongest.confidence, reason: "Prompt Guard classified a text chunk as malicious." };
+        const result = { verdict: "injection" as const, confidence: strongest.confidence, reason: "Prompt Guard classified a text chunk as malicious." };
+        if (segmentMode) return { ...result, injectedSegments: verdicts.flatMap((verdict, index) => verdict.verdict === "injection" ? [index] : []) };
+        return result;
       }
       const confidence = verdicts.reduce((lowest, current) => Math.min(lowest, current.confidence), 1);
       return { verdict: "benign", confidence, reason: "Prompt Guard classified all text chunks as benign." };
