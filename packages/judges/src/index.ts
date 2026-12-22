@@ -6,5 +6,7 @@ export { HttpError, postJson } from "./http.js";
 export type { FetchImpl, PostJsonOptions } from "./http.js";
 export { createLlmJudge, LLM_JUDGE_SYSTEM_PROMPT } from "./llm-judge.js";
 export type { LlmJudgeOptions } from "./llm-judge.js";
+export { createLocalClassifierJudge, splitIntoWindows } from "./local-classifier.js";
+export type { LocalClassifier, LocalClassifierJudge, LocalClassifierJudgeInput, LocalClassifierJudgeOptions, LocalClassifierJudgeResult, LocalClassifierOutput } from "./local-classifier.js";
 export { createPromptGuardJudge, splitIntoChunks } from "./prompt-guard.js";
 export type { PromptGuardChunkOptions, PromptGuardOptions } from "./prompt-guard.js";
