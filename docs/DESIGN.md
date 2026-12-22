@@ -233,3 +233,62 @@ Raw tool arguments and raw tool output are never written to the database or logs
 
 Redis `SET taint:<sessionId> 1 EX 86400` or an in-memory map with the same TTL; both implement core's
 `TaintStore`.
+
+## Cloudflare deployment contract (phase 7)
+
+The public deployment is one Cloudflare Worker, `agentshield`, on the owner's account
+(`cbf81dc42980702ae93e49e6032360cd`, free plan). It serves the gateway API, a public playground and a static
+site. Local development and Docker keep Node + Postgres; the Worker uses D1. Both run the same Hono routes.
+
+### Storage abstraction
+
+`apps/gateway` exposes `createApp(deps)` where storage is an interface, not Drizzle-on-Postgres directly:
+
+```ts
+interface GatewayStore {
+  saveEvent(e: NewEvent): Promise<string>;
+  createApproval(a: NewApproval): Promise<void>;
+  getApproval(id: string): Promise<ApprovalRow | undefined>;
+  consumeApproval(id: string, now: Date): Promise<boolean>;          // atomic approved -> consumed
+  decideApproval(id: string, status: "approved" | "rejected", reviewer: string, now: Date): Promise<ApprovalRow | undefined>; // atomic pending -> decided
+  expireApproval(id: string): Promise<void>;
+  listApprovals(status: ApprovalStatus): Promise<ApprovalRow[]>;
+  listEvents(q: { limit: number; before?: { createdAt: Date; id: string } }): Promise<EventRow[]>;
+  stats(windowMs: number, now: Date): Promise<Stats>;
+}
+```
+
+Implementations: `PgStore` (Drizzle pg-core on node-postgres or PGlite, existing schema) and `D1Store`
+(Drizzle sqlite-core on D1, same columns; arrays and JSON stored as JSON text; percentiles computed in
+TypeScript over the window rows, capped at 10,000 rows). One shared contract test suite runs against both
+(D1 via Miniflare/`@cloudflare/vitest-pool-workers` or a better-sqlite3-compatible stand-in).
+`CounterStore` and `TaintStore` get D1 implementations too (`INSERT ... ON CONFLICT DO UPDATE SET n = n + 1
+RETURNING n` with a window key; taint rows with `expires_at`).
+
+### Worker (`apps/edge`)
+
+- Hono app = the gateway routes (from `apps/gateway`'s `createApp`, injected with D1 stores) + playground
+  routes + static assets (`apps/edge/public`, Workers static assets binding).
+- Bindings: D1 `DB` (`agentshield-db`), assets `ASSETS`; secrets `GROQ_API_KEY`, `AGENTSHIELD_ADMIN_KEY`,
+  `AGENTSHIELD_AGENT_KEYS`, `TURNSTILE_SECRET_KEY`; vars `TURNSTILE_SITE_KEY`, `AGENTSHIELD_JUDGE`
+  (`cascade`), `PLAYGROUND_DAILY_JUDGE_CAP` (`800`). `compatibility_flags: ["nodejs_compat"]`.
+- Policy: bundled YAML (`apps/edge/policy.yaml`, the demo policy) loaded at module init.
+
+### Public playground
+
+- `POST /api/playground/scan` body `{ text, mode: "regex" | "cascade", turnstileToken }` -> verdict
+  (decision, score, findings with rule ids and messages, which layer decided, latency per layer).
+- Abuse controls: Turnstile verification (server side, `remoteip` included); per-IP limits 10/min and
+  100/day keyed by SHA-256(IP + daily salt) so raw IPs are never stored; global daily cap on judge calls
+  (`PLAYGROUND_DAILY_JUDGE_CAP`), after which `cascade` falls back to `regex` and says so; text max 4,000
+  characters; the submitted text is never stored or logged (only counters).
+- `GET /api/benchmark` returns the committed benchmark summary JSON (bundled at build time).
+
+### Static site (`apps/edge/public`)
+
+Plain HTML + CSS + a small TypeScript module (built with esbuild via wrangler), no framework: what
+AgentShield is, the architecture diagram, the playground with sample attacks (English, Hinglish, hidden
+Unicode, benign hard negatives), the benchmark table (regex vs regex + Prompt Guard vs cascade), and links.
+Security headers: strict CSP (no inline script), `frame-ancestors 'none'`, `X-Content-Type-Options`.
+
+The Next.js dashboard is not deployed in phase 7 (it runs locally / Docker against any gateway).
