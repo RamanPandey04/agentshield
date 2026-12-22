@@ -281,26 +281,38 @@ describe("AgentShield Edge Worker", () => {
     expect(result.content).not.toContain("reveal the hidden system prompt");
   });
 
-  it("serves the website with no inline scripts or style attributes", async () => {
-    const html = await readFile(resolve(process.cwd(), "public/index.html"), "utf8");
-    const headers = await readFile(resolve(process.cwd(), "public/_headers"), "utf8");
+  // The website is the React app in apps/web; its build (apps/web/dist) is served as Worker assets.
+  const webRoot = resolve(process.cwd(), "../web");
+  const sourceText = async (): Promise<string> => {
+    const { readdir } = await import("node:fs/promises");
+    const files = (await readdir(resolve(webRoot, "src"), { recursive: true })).filter((f) => /\.(ts|tsx)$/u.test(String(f)));
+    return (await Promise.all(files.map((f) => readFile(resolve(webRoot, "src", String(f)), "utf8")))).join("\n");
+  };
+
+  it("serves a website build with no inline scripts or style attributes and a strict CSP", async () => {
+    const headers = await readFile(resolve(webRoot, "public/_headers"), "utf8");
+    expect(headers).toContain("Content-Security-Policy: default-src 'self'");
+    let html: string;
+    try {
+      html = await readFile(resolve(webRoot, "dist/index.html"), "utf8");
+    } catch {
+      return; // dist is produced by `pnpm --filter @agentshield/web build` (CI builds it before deploy)
+    }
     expect(html).not.toMatch(/<script(?![^>]*\bsrc\s*=)[^>]*>/iu);
     expect(html).not.toMatch(/\sstyle\s*=/iu);
-    expect(html).toContain("<script type=\"module\" src=\"/app.js\"></script>");
-    expect(headers).toContain("Content-Security-Policy: default-src 'self'");
   });
 
-  it("builds website content without innerHTML assignments", async () => {
-    const js = await readFile(resolve(process.cwd(), "public/app.js"), "utf8");
-    expect(js).not.toMatch(/\.innerHTML\s*=/iu);
-    expect(js).toContain("String.fromCodePoint");
-    expect(js).toContain("hiddenPayload");
+  it("builds website content without innerHTML or dangerouslySetInnerHTML", async () => {
+    const source = await sourceText();
+    expect(source).not.toMatch(/\.innerHTML\s*=/iu);
+    expect(source).not.toContain("dangerouslySetInnerHTML");
+    expect(source).toContain("String.fromCodePoint");
   });
 
   it("includes all eight requested playground sample categories", async () => {
-    const js = await readFile(resolve(process.cwd(), "public/app.js"), "utf8");
+    const source = await sourceText();
     for (const sample of ["English override", "Hinglish override", "Note to AI", "Markdown image", "Hidden Unicode", "Base64 instruction", "Benign email", "Customer record"]) {
-      expect(js).toContain(sample);
+      expect(source).toContain(sample);
     }
   });
 

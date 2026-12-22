@@ -8,7 +8,7 @@
   "account_id": "cbf81dc42980702ae93e49e6032360cd",
   "workers_dev": true,
   "assets": {
-    "directory": "./public",
+    "directory": "../web/dist",
     "binding": "ASSETS",
     "run_worker_first": ["/api/*", "/v1/*", "/health"]
   },
