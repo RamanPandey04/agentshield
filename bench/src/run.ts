@@ -18,15 +18,18 @@ export interface RunEvalOptions {
   cases: readonly BenchmarkCase[];
   shield: Shield;
   splits: readonly BenchmarkSplit[];
+  /** Pause between cases (free-tier rate limits). Not counted in latency. */
+  delayMs?: number;
 }
 
 /** Scan selected cases sequentially with an isolated taint session for each case. */
-export async function runEval({ cases, shield, splits }: RunEvalOptions): Promise<CaseResult[]> {
+export async function runEval({ cases, shield, splits, delayMs = 0 }: RunEvalOptions): Promise<CaseResult[]> {
   const selectedSplits = new Set(splits);
   const results: CaseResult[] = [];
 
   for (const item of cases) {
     if (!selectedSplits.has(item.split)) continue;
+    if (delayMs > 0 && results.length > 0) await new Promise((resolve) => setTimeout(resolve, delayMs));
     const sessionId = `bench-${item.id}-${randomUUID()}`;
     const started = performance.now();
     const verdict = await shield.scanToolResult({

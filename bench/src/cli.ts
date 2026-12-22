@@ -124,19 +124,6 @@ async function loadDotEnv(file: string): Promise<void> {
   }
 }
 
-/** Wrap a judge so consecutive calls are spaced out (free-tier rate limits). */
-function spaced(judge: Judge, delayMs: number): Judge {
-  let last = 0;
-  return {
-    async judge(input) {
-      const wait = last + delayMs - Date.now();
-      if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
-      last = Date.now();
-      return judge.judge(input);
-    },
-  };
-}
-
 async function main(args: readonly string[]): Promise<void> {
   const options = parseCliArgs(args);
   await loadDotEnv(path.resolve(PACKAGE_ROOT, "..", ".env"));
@@ -153,10 +140,10 @@ async function main(args: readonly string[]): Promise<void> {
   if (options.judge !== "none") {
     const configured = judgeFromEnv({ ...process.env, AGENTSHIELD_JUDGE: options.judge });
     if (configured === undefined) throw new Error("judge configuration returned no judge");
-    judge = options.delayMs > 0 ? spaced(configured, options.delayMs) : configured;
+    judge = configured;
   }
-  const shield = new Shield(judge === undefined ? { policy, thresholds, screen: options.screen } : { policy, thresholds, judge, screen: options.screen });
-  const results = await runEval({ cases, shield, splits });
+  const shield = new Shield(judge === undefined ? { policy, thresholds, screen: options.screen } : { policy, thresholds, judge, screen: options.screen, judgeTimeoutMs: 30_000 });
+  const results = await runEval({ cases, shield, splits, delayMs: options.delayMs });
   const report = createReportData(cases, results, splits);
   const outputDirectory = path.resolve(PACKAGE_ROOT, options.out);
   await mkdir(outputDirectory, { recursive: true });

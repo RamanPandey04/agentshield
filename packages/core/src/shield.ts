@@ -57,13 +57,15 @@ export class Shield {
   private readonly judgeThreshold: number;
   private readonly taintStore: TaintStore;
   private readonly screen: "grey" | "untrusted";
+  private readonly judgeTimeoutMs: number;
 
   /**
    * `screen`: "grey" (default) asks the judge only when the heuristics are unsure; "untrusted" also sends every
    * untrusted result the heuristics did not block to the judge (slower and costs judge calls, catches more).
    */
-  constructor(opts: { policy: Policy; judge?: Judge; thresholds?: { block?: number; judge?: number }; taint?: TaintStore; screen?: "grey" | "untrusted" }) {
+  constructor(opts: { policy: Policy; judge?: Judge; thresholds?: { block?: number; judge?: number }; taint?: TaintStore; screen?: "grey" | "untrusted"; judgeTimeoutMs?: number }) {
     this.screen = opts.screen ?? "grey";
+    this.judgeTimeoutMs = opts.judgeTimeoutMs ?? 5000;
     this.policy = opts.policy;
     this.judge = opts.judge;
     this.blockThreshold = opts.thresholds?.block ?? 0.8;
@@ -333,7 +335,7 @@ export class Shield {
       return await Promise.race([
         this.judge.judge({ text, toolName }),
         new Promise<never>((_resolve, reject) => {
-          timer = setTimeout(() => reject(new Error("Judge timed out")), 5000);
+          timer = setTimeout(() => reject(new Error("Judge timed out")), this.judgeTimeoutMs);
         }),
       ]);
     } finally {
