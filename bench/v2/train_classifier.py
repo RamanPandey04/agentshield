@@ -90,7 +90,8 @@ def evaluate(model, loader) -> dict:
     model.eval()
     probs, gold = [], []
     for batch in loader:
-        out = model(input_ids=batch["input_ids"], attention_mask=batch["attention_mask"])
+        device = next(model.parameters()).device
+        out = model(input_ids=batch["input_ids"].to(device), attention_mask=batch["attention_mask"].to(device))
         probs += torch.softmax(out.logits, dim=-1)[:, 1].tolist()
         gold += batch["labels"].tolist()
     pred = [1 if p >= 0.5 else 0 for p in probs]
@@ -128,6 +129,9 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     tokenizer = AutoTokenizer.from_pretrained(args.model)
     model = AutoModelForSequenceClassification.from_pretrained(args.model, num_labels=2, id2label={0: "benign", 1: "injection"}, label2id={"benign": 0, "injection": 1})
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    model.to(device)
+    print("device", device, flush=True)
 
     train_rows, dev_rows = training_rows(args.template_fraction, args.seed, args.extra)
     crop = random.Random(args.seed)
@@ -156,7 +160,7 @@ def main() -> None:
         model.train()
         losses = []
         for step, batch in enumerate(train_loader):
-            out_ = model(**batch)
+            out_ = model(**{key: value.to(device) for key, value in batch.items()})
             out_.loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             optimizer.step()

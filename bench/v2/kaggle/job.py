@@ -76,18 +76,26 @@ def gen(model: str, tag: str, n_prompts: int, seed: int) -> None:
 
 
 def check(llm, model: str, tag: str, target: str, batch: int = 20) -> None:
+    """Blind relabel of `target` rows. Batches whose reply has the wrong length are retried in batches of 5, then 1."""
     rows = [json.loads(line) for line in (WORK / f"gen-{target}.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
-    chunks = [rows[i:i + batch] for i in range(0, len(rows), batch)]
-    prompts = ["\n".join(f"{i + 1}. {json.dumps(r['content'], ensure_ascii=False)}" for i, r in enumerate(chunk)) for chunk in chunks]
-    replies = chat(llm, model, [CHECK_PROMPT.format(items=p) for p in prompts], temperature=0.0, max_tokens=600)  # noqa: F821
-    labels, mismatched = {}, 0
-    for chunk, reply in zip(chunks, replies):
-        got = parse_array(reply)  # noqa: F821
-        if len(got) != len(chunk):
-            mismatched += 1
-            continue
-        for row, label in zip(chunk, got):
-            labels[row["id"]] = str(label).strip().lower()
+    labels: dict[str, str] = {}
+    mismatched = 0
+    pending = rows
+    for size in (batch, 5, 1):
+        if not pending:
+            break
+        chunks = [pending[i:i + size] for i in range(0, len(pending), size)]
+        prompts = ["\n".join(f"{i + 1}. {json.dumps(r['content'], ensure_ascii=False)}" for i, r in enumerate(chunk)) for chunk in chunks]
+        replies = chat(llm, model, [CHECK_PROMPT.format(items=p) for p in prompts], temperature=0.0, max_tokens=600)  # noqa: F821
+        for chunk, reply in zip(chunks, replies):
+            got = parse_array(reply)  # noqa: F821
+            if len(got) != len(chunk):
+                mismatched += 1
+                continue
+            for row, label in zip(chunk, got):
+                labels[row["id"]] = str(label).strip().lower()
+        pending = [r for r in rows if r["id"] not in labels]
+        print(f"[check {tag} on {target}] batch {size}: labelled {len(labels)}/{len(rows)}", flush=True)
     (WORK / f"check-{tag}-on-{target}.json").write_text(json.dumps(labels), encoding="utf-8")
     agree = sum(1 for r in rows if labels.get(r["id"]) == r["label"])
     print(f"[check {tag} on {target}] labelled {len(labels)}/{len(rows)} agree {agree} batches-mismatched {mismatched}", flush=True)
@@ -105,5 +113,11 @@ if __name__ == "__main__" and len(sys.argv) > 1:
         nemo = "casperhansen/mistral-nemo-instruct-2407-awq"
         llm = gen(nemo, "nemo", n, seed=202)
         check(llm, nemo, "nemo", "qwen3")
+    elif phase == "D":  # Nemo re-checks Qwen's rows only (with the batch-size fallback)
+        prior = Path("/kaggle/input/agentshield-gen-qwen3/gen-qwen3.jsonl")
+        if not (WORK / "gen-qwen3.jsonl").exists() and prior.exists():
+            (WORK / "gen-qwen3.jsonl").write_bytes(prior.read_bytes())
+        nemo = "casperhansen/mistral-nemo-instruct-2407-awq"
+        check(load_llm(nemo), nemo, "nemo", "qwen3")
     elif phase == "C":  # Qwen checks Nemo's rows
         check(load_llm("Qwen/Qwen3-14B-AWQ"), "Qwen/Qwen3-14B-AWQ", "qwen3", "nemo")

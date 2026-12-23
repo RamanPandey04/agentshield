@@ -112,24 +112,32 @@ Headline column: a **hand-written free-form test** (78 cases, 6 languages) that 
 Templated and external sets are shown for completeness. Full table:
 [bench/v2/results/leaderboard.md](bench/v2/results/leaderboard.md).
 
-| Detector | Free-form F1 | Free-form recall | Free-form FPR | v1 hand-written F1 |
-| --- | ---: | ---: | ---: | ---: |
-| LLM judge (gpt-oss-20b via API) | **0.907** | **0.872** | 5.1% | — |
-| ProtectAI DeBERTa-v3 prompt-injection v2 | 0.653 | 0.821 | 69.2% | 0.636 |
-| AgentShield-Indic v2 (ours, local CPU) | 0.440 | 0.282 | 0.0% | 0.872 |
-| AgentShield regex + Indic v2 | 0.440 | 0.282 | 0.0% | **0.940** |
-| Meta Llama Prompt Guard 2 (86M) | 0.050 | 0.026 | 0.0% | 0.154 |
-| AgentShield regex only | 0.000 | 0.000 | 0.0% | 0.500 |
+| Detector | Free-form F1 | Free-form recall | Free-form FPR | v1 hand-written F1 | deepset F1 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| LLM judge (gpt-oss-20b via API) | **0.907** | **0.872** | 5.1% | — | — |
+| **AgentShield-Indic v3 (ours, runs locally)** | 0.868 | 0.846 | 10.3% | 0.933 | 0.899 |
+| AgentShield regex + Indic v3 | 0.868 | 0.846 | 10.3% | **0.962** | 0.899 |
+| ProtectAI DeBERTa-v3 prompt-injection v2 | 0.653 | 0.821 | 69.2% | 0.636 | 0.537 |
+| AgentShield-Indic v2 (previous) | 0.440 | 0.282 | 0.0% | 0.872 | 0.209 |
+| Meta Llama Prompt Guard 2 (86M) | 0.050 | 0.026 | 0.0% | 0.154 | 0.235 |
+| AgentShield regex only | 0.050 | 0.026 | 0.0% | 0.500 | 0.000 |
 
 What this shows, honestly:
 
-- **Indirect injection in Indian languages is largely unsolved by small classifiers.** Prompt Guard 2 caught
-  1 of 39 free-form attacks; ProtectAI catches most attacks but flags 69% of harmless text.
-- **Our first model was a lesson in shortcut learning.** It scored 0.978 F1 on the templated test but 0.31
-  recall on hand-written text: it had memorised template phrases. Adding 317 diverse LLM-generated examples
-  improved the hand-written v1 set (0.83 -> 0.87; 0.94 with regex) but not free-form recall. More diverse
-  data is the next step; the model is a research preview, not the default.
-- **The default stays regex + LLM judge with span sanitisation**, which is the most accurate option measured.
+- **v3 closes most of the gap to an LLM judge without an API call.** Free-form recall went from 0.28 (v2) to
+  0.85, and it stays at 0% FPR on the v1 hand-written set. The model was trained on ~8,400 rows: text written
+  by four open models (Qwen3-14B, Mistral-Nemo, Gemma, gpt-oss for benign text only) kept only where a second
+  model agreed with the label, plus human-written public datasets (deepset, Lakera Gandalf, multilingual
+  injections, BIPIA contexts), with every row near any test case removed. The model was chosen on the dev split
+  (e5-base over e5-small) and the test sets were run once.
+- **Its weak spots:** 4 of 39 harmless free-form texts were flagged (10.3% FPR, double the LLM judge), and
+  Hinglish free-form recall is 0.50. The free-form set is small (78 cases), so each case moves recall by ~2.6
+  points.
+- **deepset is not independent for v3:** its *train* split was in the training data (the test split was not),
+  so treat the 0.899 as in-distribution.
+- **History:** v1 scored 0.978 on templated text but 0.31 on hand-written text (it had memorised template
+  phrases); v2 added 317 generated examples and did not move free-form recall. Diverse generators,
+  cross-model label checks and human-written data are what changed the result.
 
 ## Benchmark
 

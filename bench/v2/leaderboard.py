@@ -22,9 +22,10 @@ NAMES = {
     "promptguard": "Meta Llama Prompt Guard 2 (86M)",
     "indic": "AgentShield-Indic v1 (ours, templated data only)",
     "indic-v2": "AgentShield-Indic v2 (ours, + diverse generated data)",
+    "indic-v3": "AgentShield-Indic v3 (ours, multilingual-e5-base, multi-model + public data)",
     "llm": "LLM judge",
 }
-CASCADES = [("regex", "indic-v2"), ("regex", "protectai"), ("regex", "promptguard")]
+CASCADES = [("regex", "indic-v3"), ("regex", "indic-v2"), ("regex", "protectai"), ("regex", "promptguard")]
 
 
 def metrics(rows: list[dict]) -> dict:
