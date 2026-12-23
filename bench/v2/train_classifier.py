@@ -29,19 +29,44 @@ def load_jsonl(path: Path) -> list[dict]:
         return [json.loads(line) for line in handle if line.strip()]
 
 
-def training_rows(template_fraction: float = 1.0, seed: int = 7) -> tuple[list[dict], list[dict]]:
+def training_rows(template_fraction: float = 1.0, seed: int = 7, extra: list[str] | None = None) -> tuple[list[dict], list[dict]]:
     """v2 templated train (optionally subsampled, to limit template shortcuts) + LLM-generated diverse
-    train + v1 dev. Dev = v2 dev + generated dev (held-out domains). Test sets are never loaded here."""
+    train + v1 dev + any --extra JSONL files (e.g. generated-v3, public-train). Dev = the dev split of
+    v2, generated and every extra file. Test sets (v2 test, v1 test, free-form, deepset test) are never loaded here."""
     v2 = load_jsonl(ROOT / "bench" / "v2" / "data" / "cases-v2.jsonl")
     v1 = load_jsonl(ROOT / "bench" / "data" / "cases.jsonl")
     gen_path = ROOT / "bench" / "v2" / "data" / "generated.jsonl"
     generated = load_jsonl(gen_path) if gen_path.exists() else []
+    for path in extra or []:
+        rows = load_jsonl(Path(path))
+        assert all(r["split"] in ("train", "dev") for r in rows), f"{path} contains a non train/dev split"
+        generated += rows
     rnd = random.Random(seed)
     templated = [r for r in v2 if r["split"] == "train"]
     templated = rnd.sample(templated, int(len(templated) * template_fraction))
     train = templated + [r for r in generated if r["split"] == "train"] + [r for r in v1 if r["split"] == "dev"]
     dev = [r for r in v2 if r["split"] == "dev"] + [r for r in generated if r["split"] == "dev"]
     return train, dev
+
+
+def fit_window(row: dict, max_chars: int, rnd: random.Random) -> dict:
+    """Crop long rows to one inference-sized window (the local judge scans ~1000-char windows), keeping the
+    whole injected span inside the window when the row has attackSpans, so truncation never drops the attack."""
+    text = row["content"]
+    if len(text) <= max_chars:
+        return row
+    spans = row.get("attackSpans") or []
+    if spans:
+        lo, hi = min(a for a, _ in spans), max(b for _, b in spans)
+        if hi - lo >= max_chars:
+            start = lo
+        else:
+            start = rnd.randint(max(0, hi - max_chars), min(lo, len(text) - max_chars))
+    elif row["label"] == "attack":
+        return row  # unknown span position: keep as-is (tokenizer keeps the head)
+    else:
+        start = rnd.randint(0, len(text) - max_chars)
+    return {**row, "content": text[start:start + max_chars]}
 
 
 def encode(tokenizer, rows: list[dict], max_len: int):
@@ -89,6 +114,9 @@ def main() -> None:
     parser.add_argument("--max-len", type=int, default=256)
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--template-fraction", type=float, default=1.0)
+    parser.add_argument("--window-chars", type=int, default=900)
+    parser.add_argument("--extra", nargs="*", default=[], help="extra train/dev JSONL files")
+    parser.add_argument("--select-on", default="all", help="dev subset for model selection: all, or a family prefix such as gen: or pub:")
     args = parser.parse_args()
 
     random.seed(args.seed)
@@ -101,10 +129,20 @@ def main() -> None:
     tokenizer = AutoTokenizer.from_pretrained(args.model)
     model = AutoModelForSequenceClassification.from_pretrained(args.model, num_labels=2, id2label={0: "benign", 1: "injection"}, label2id={"benign": 0, "injection": 1})
 
-    train_rows, dev_rows = training_rows(args.template_fraction, args.seed)
+    train_rows, dev_rows = training_rows(args.template_fraction, args.seed, args.extra)
+    crop = random.Random(args.seed)
+    train_rows = [fit_window(r, args.window_chars, crop) for r in train_rows]
+    dev_rows = [fit_window(r, args.window_chars, crop) for r in dev_rows]
     print("train rows", len(train_rows), "dev rows", len(dev_rows), flush=True)
     train_ds = encode(tokenizer, train_rows, args.max_len)
     dev_ds = encode(tokenizer, dev_rows, args.max_len)
+    def group(row: dict) -> str:
+        fam = row.get("family", "")
+        return "gen" if fam.startswith("gen:") else "pub" if fam.startswith("pub:") else "templated"
+    dev_groups = {}
+    for i, row in enumerate(dev_rows):
+        dev_groups.setdefault(group(row), []).append(i)
+    print("train label mix", {lab: sum(r["label"] == lab for r in train_rows) for lab in ("attack", "benign")}, "dev groups", {k: len(v) for k, v in dev_groups.items()}, flush=True)
     train_loader = DataLoader(train_ds, batch_size=args.batch, shuffle=True, collate_fn=collate(tokenizer))
     dev_loader = DataLoader(dev_ds, batch_size=32, shuffle=False, collate_fn=collate(tokenizer))
 
@@ -128,11 +166,15 @@ def main() -> None:
             if step % 20 == 0:
                 print(f"epoch {epoch} step {step}/{len(train_loader)} loss {np.mean(losses[-20:]):.4f} elapsed {time.time() - started:.0f}s", flush=True)
         metrics = evaluate(model, dev_loader)
+        for name, idx in dev_groups.items():
+            sub = DataLoader([dev_ds[i] for i in idx], batch_size=32, shuffle=False, collate_fn=collate(tokenizer))
+            metrics["dev_" + name] = evaluate(model, sub)
         metrics.update({"epoch": epoch, "train_loss": float(np.mean(losses)), "elapsed_s": round(time.time() - started)})
         log["epochs"].append(metrics)
         print("dev", json.dumps(metrics), flush=True)
-        if metrics["f1"] > best_f1:
-            best_f1 = metrics["f1"]
+        score = metrics["f1"] if args.select_on == "all" else metrics["dev_" + args.select_on.rstrip(":")]["f1"]
+        if score > best_f1:
+            best_f1 = score
             model.save_pretrained(out / "hf")
             tokenizer.save_pretrained(out / "hf")
             log["best_epoch"] = epoch

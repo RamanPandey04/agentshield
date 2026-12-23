@@ -9,3 +9,5 @@ coverage/
 bench/results/*.local.json
 bench/v2/results/*.local.json
 packages/cli/templates/
+__pycache__/
+bench/v2/kaggle/kernel/
