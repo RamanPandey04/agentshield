@@ -1,0 +1,10 @@
+{
+  "name": "agentshield-agentdojo-bridge",
+  "private": true,
+  "type": "module",
+  "description": "Runs the published AgentShield packages for the AgentDojo evaluation.",
+  "dependencies": {
+    "@agentshield-raman/core": "0.3.0",
+    "@agentshield-raman/judges": "0.3.0"
+  }
+}
