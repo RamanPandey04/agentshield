@@ -1,6 +1,6 @@
 {
   "name": "@agentshield-raman/mcp",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "MCP stdio proxy that applies AgentShield policy checks, result scanning, and approvals.",
   "keywords": ["agentshield", "mcp", "security", "prompt-injection", "proxy"],
   "repository": { "type": "git", "url": "git+https://github.com/RamanPandey04/agentshield.git", "directory": "apps/mcp-proxy" },

@@ -157,7 +157,7 @@ function manifestVerdict(status: ManifestStatus): Verdict {
 export function createShieldedProxy(options: ShieldedProxyOptions): Server {
   const timeoutMs = options.timeoutMs ?? 30_000;
   const server = new Server(
-    { name: "agentshield-mcp-proxy", version: "0.3.0" },
+    { name: "agentshield-mcp-proxy", version: "0.3.1" },
     { capabilities: { tools: {} } },
   );
   let manifestStatuses = new Map<string, ManifestStatus>();
