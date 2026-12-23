@@ -8,6 +8,7 @@ import { discoverPolicy } from "./init.js";
 import { scanRulesDirectory } from "./scanRules.js";
 import { formatRedteam, redteamPolicy } from "./redteam.js";
 import { scanMcpPackage } from "./scanMcp.js";
+import { complianceMatrix, formatCompliance } from "./compliance.js";
 
 const VERSION = "0.2.0";
 const TEMPLATE_NAMES = ["support-bot", "coding-agent", "browser-agent", "readonly"] as const;
@@ -25,6 +26,7 @@ Usage:
   agentshield redteam <policy.yaml> [--agent <id>] [--json] [--fail-under <percent>] [--allow-gaps]
   agentshield scan-mcp <package-dir> [--json]
   agentshield scan-model <file...> [--json]
+  agentshield compliance <policy.yaml> [--json] [--out report.md]
   agentshield --help
   agentshield --version
 
@@ -217,6 +219,29 @@ async function scanCommand(args: string[], io: CliIO): Promise<number> {
   return result.decision === "block" ? 2 : 0;
 }
 
+async function complianceCommand(args: string[], io: CliIO): Promise<number> {
+  let policyPath: string | undefined;
+  let out: string | undefined;
+  let json = false;
+  for (let index = 0; index < args.length; index += 1) {
+    const option = args[index];
+    if (option === undefined) continue;
+    if (option === "--json") json = true;
+    else if (option === "--out") out = valueAfter(args, index++, option);
+    else if (option.startsWith("--")) throw new Error(`Unknown compliance option: ${option}`);
+    else if (policyPath === undefined) policyPath = option;
+    else throw new Error("compliance accepts only one policy file");
+  }
+  if (policyPath === undefined) throw new Error("Usage: agentshield compliance <policy.yaml> [--json] [--out report.md]");
+  const rows = complianceMatrix(loadPolicy(await readFile(policyPath, "utf8")));
+  const text = json ? `${JSON.stringify(rows, null, 2)}\n` : formatCompliance(rows, policyPath.replace(/\\/gu, "/").split("/").pop() ?? policyPath);
+  if (out !== undefined) {
+    await writeFile(out, text, "utf8");
+    io.stdout(`Wrote ${out}\n`);
+  } else io.stdout(text);
+  return 0;
+}
+
 async function scanMcpCommand(args: string[], io: CliIO): Promise<number> {
   const json = args.includes("--json");
   const dirs = args.filter((arg) => arg !== "--json");
@@ -313,6 +338,7 @@ export async function runCli(args: string[], io: CliIO = processIO): Promise<num
   if (command === "scan-rules") return scanRulesCommand(rest, io);
   if (command === "redteam") return redteamCommand(rest, io);
   if (command === "scan-mcp") return scanMcpCommand(rest, io);
+  if (command === "compliance") return complianceCommand(rest, io);
   if (command === "scan-model") return scanModelCommand(rest, io);
   throw new Error(`Unknown command: ${command}\nRun agentshield --help for usage.`);
 }
