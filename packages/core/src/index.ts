@@ -64,3 +64,5 @@ export { CredentialBroker, MemorySecretSource } from "./agentguards/credentials.
 export type { BrokeredSecret, InjectResult, SecretSource } from "./agentguards/credentials.js";
 export { pickleGlobals, scanModelFile } from "./supplychain/model.js";
 export type { ModelScanResult } from "./supplychain/model.js";
+export { AgentShieldBlockedError, guardTool } from "./integrations/wrap.js";
+export type { GuardToolOptions } from "./integrations/wrap.js";
