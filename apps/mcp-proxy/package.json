@@ -6,7 +6,7 @@
   "repository": { "type": "git", "url": "https://github.com/RamanPandey04/agentshield", "directory": "apps/mcp-proxy" },
   "homepage": "https://agentshield.trygrid.workers.dev",
   "bugs": { "url": "https://github.com/RamanPandey04/agentshield/issues" },
-  "license": "MIT",
+  "license": "Apache-2.0",
   "engines": { "node": ">=22" },
   "type": "module",
   "bin": { "agentshield-mcp": "dist/cli.js" },

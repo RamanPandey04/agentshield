@@ -171,3 +171,7 @@ Without Docker, see [docs/RUNNING.md](docs/RUNNING.md). Design and contracts: [d
 TypeScript (strict) · Node.js 22 · Hono · Zod · PostgreSQL + Drizzle · Redis · Cloudflare Workers + D1 ·
 Next.js 16 · Model Context Protocol SDK · Groq / Gemini (OpenAI-compatible) · Vitest · Playwright · Docker ·
 GitHub Actions
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Training data derived from public datasets keeps the original licenses listed in [bench/v2/data/PUBLIC_SOURCES.md](bench/v2/data/PUBLIC_SOURCES.md).

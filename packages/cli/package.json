@@ -38,7 +38,7 @@
   "bugs": {
     "url": "https://github.com/RamanPandey04/agentshield/issues"
   },
-  "license": "MIT",
+  "license": "Apache-2.0",
   "engines": {
     "node": ">=22"
   }
