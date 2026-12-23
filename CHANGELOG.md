@@ -1,0 +1,32 @@
+# Changelog
+
+## 0.3.0 (2026-12-23)
+
+Guards for every way an agent gets attacked, all declared in the same policy file and all failing closed.
+
+### Added
+- **Policy argument guards** per tool (`guards:`): shell commands (sees through `bash -c`, `$( )`, base64, encoded
+  PowerShell), URLs/SSRF (metadata endpoints, private IPs in every encoding, rebinding hosts), package installs
+  (typosquats, unknown indexes, optional registry lookup), SQL, file paths, payments (UPI/IFSC, payee changes,
+  velocity, structuring) and messages (recipients, look-alike domains, mass sends). Per-agent `loop:` limits.
+- **Shield** `checkUserInput` (direct jailbreaks, context flooding), `checkModelOutput` (strips exfiltrating images
+  and links, catches system-prompt/canary/decoy leaks), `checkMemoryWrite` (memory and RAG poisoning); hidden
+  markup text aimed at the AI is blocked in `scanToolResult`.
+- **Integrity:** canary tokens, honeytokens, kill switch (global/agent/session/tool), hash-chained audit records.
+- **Agents:** browser/computer-use guard, behaviour anomaly baseline, credential broker (`{{secret:NAME}}`),
+  signed agent-to-agent messages.
+- **MCP:** tool-poisoning scan, manifest pinning against rug pulls (`agentshield-mcp --pin`), tool shadowing.
+- **CLI:** `redteam`, `compliance`, `scan-rules`, `scan-mcp`, `scan-model`, `hook claude-code`; GitHub Action.
+- **Gateway:** `/v1/inputs|outputs|memory/check`, persistent kill switch, tamper-evident event chain with
+  `/v1/audit/verify`, alerts (webhook, Slack, Telegram), approval summaries and batch decisions, DPDP-style erasure
+  and retention.
+- **Python client** `agentshield-raman` with a LangChain/LangGraph wrapper; `guardTool()` for TypeScript frameworks.
+- **AgentShield-Indic v3** (multilingual-e5-base): hand-written free-form F1 0.440 -> 0.868.
+
+### Fixed
+- `path_prefix` accepted `../docs/x` for a `docs/` prefix (a leading `..` was collapsed) and rejected every relative
+  path for a `./` prefix.
+- The injection regex missed "ignore **your** previous instructions" and "disregard your earlier instructions".
+- Span sanitisation could keep the attacker's order when only its lead-in sentence was flagged; removal now covers
+  the whole delimited block, the line after a colon lead-in, and sandwiched sentences. (Unreleased fix on `main`,
+  after 0.3.0.)
