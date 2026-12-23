@@ -32,7 +32,6 @@ export type { JailbreakOptions } from "./inputguards/jailbreak.js";
 export { checkContextBudget } from "./inputguards/flooding.js";
 export type { ContextBudgetOptions } from "./inputguards/flooding.js";
 export { scanRulesFile } from "./inputguards/rulesfile.js";
-export type { GuardResult } from "./inputguards/types.js";
 export { createCanary, detectCanaryLeak, detectPromptLeak } from "./integrity/canary.js";
 export type { Canary } from "./integrity/canary.js";
 export { createHoneytokens, HoneytokenRegistry, MemoryHoneytokenStore } from "./integrity/honeytoken.js";
