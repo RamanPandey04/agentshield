@@ -1,4 +1,4 @@
-import type { TaintStore } from "@agentshield/core";
+import type { TaintStore } from "@agentshield-raman/core";
 import type { D1Database } from "@cloudflare/workers-types";
 
 export interface CounterStore {

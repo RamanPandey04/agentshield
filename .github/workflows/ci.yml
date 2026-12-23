@@ -25,8 +25,8 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @agentshield/core build
-      - run: pnpm --filter @agentshield/judges build
+      - run: pnpm --filter @agentshield-raman/core build
+      - run: pnpm --filter @agentshield-raman/judges build
       - run: pnpm --filter @agentshield/gateway build
       - run: pnpm typecheck
       - run: pnpm -r test
@@ -44,8 +44,8 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @agentshield/core build
-      - run: pnpm --filter @agentshield/judges build
+      - run: pnpm --filter @agentshield-raman/core build
+      - run: pnpm --filter @agentshield-raman/judges build
       - run: pnpm --filter @agentshield/bench build
       - run: node bench/dist/cli.js --split dev --judge none --fail-under-recall 0.30 --fail-over-fpr 0.02
       - uses: actions/upload-artifact@v4

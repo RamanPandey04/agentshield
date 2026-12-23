@@ -42,15 +42,15 @@ importers:
 
   apps/edge:
     dependencies:
-      '@agentshield/core':
+      '@agentshield-raman/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@agentshield-raman/judges':
+        specifier: workspace:*
+        version: link:../../packages/judges
       '@agentshield/gateway':
         specifier: workspace:*
         version: link:../gateway
-      '@agentshield/judges':
-        specifier: workspace:*
-        version: link:../../packages/judges
       hono:
         specifier: ^5.0.5
         version: 5.0.5
@@ -76,7 +76,7 @@ importers:
 
   apps/gateway:
     dependencies:
-      '@agentshield/core':
+      '@agentshield-raman/core':
         specifier: workspace:*
         version: link:../../packages/core
       '@electric-sql/pglite':
@@ -116,7 +116,7 @@ importers:
 
   apps/mcp-proxy:
     dependencies:
-      '@agentshield/core':
+      '@agentshield-raman/core':
         specifier: workspace:*
         version: link:../../packages/core
       '@modelcontextprotocol/sdk':
@@ -192,19 +192,19 @@ importers:
 
   bench:
     dependencies:
-      '@agentshield/core':
+      '@agentshield-raman/core':
         specifier: workspace:*
         version: link:../packages/core
-      '@agentshield/judges':
+      '@agentshield-raman/judges':
         specifier: workspace:*
         version: link:../packages/judges
 
   examples/demo-agent:
     dependencies:
-      '@agentshield/core':
+      '@agentshield-raman/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@agentshield/judges':
+      '@agentshield-raman/judges':
         specifier: workspace:*
         version: link:../../packages/judges
       zod:
@@ -213,7 +213,7 @@ importers:
 
   packages/cli:
     dependencies:
-      '@agentshield/core':
+      '@agentshield-raman/core':
         specifier: workspace:*
         version: link:../core
       '@modelcontextprotocol/sdk':
@@ -234,7 +234,7 @@ importers:
 
   packages/judges:
     dependencies:
-      '@agentshield/core':
+      '@agentshield-raman/core':
         specifier: workspace:*
         version: link:../core
       '@huggingface/transformers':

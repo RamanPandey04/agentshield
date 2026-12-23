@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { loadPolicy, MemoryTaintStore, Shield, type Policy, type Verdict } from "@agentshield/core";
+import { loadPolicy, MemoryTaintStore, Shield, type Policy, type Verdict } from "@agentshield-raman/core";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";

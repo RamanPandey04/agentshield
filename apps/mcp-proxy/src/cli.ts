@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { loadPolicy, Shield } from "@agentshield/core";
+import { loadPolicy, Shield } from "@agentshield-raman/core";
 import { createShieldedProxy } from "./proxy.js";
 
 interface CliOptions {

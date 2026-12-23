@@ -2,7 +2,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { stringify } from "yaml";
-import { loadPolicy } from "@agentshield/core";
+import { loadPolicy } from "@agentshield-raman/core";
 
 export interface ParsedCommandLine {
   command: string;

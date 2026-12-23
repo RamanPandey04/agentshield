@@ -1,4 +1,4 @@
-import { loadPolicy } from "@agentshield/core";
+import { loadPolicy } from "@agentshield-raman/core";
 
 /** Bundled copy of the gateway's reviewed demo policy. */
 export const POLICY_YAML = `version: 1

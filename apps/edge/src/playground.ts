@@ -1,7 +1,7 @@
-import { combineScores, Shield, type Judge, type Policy } from "@agentshield/core";
+import { combineScores, Shield, type Judge, type Policy } from "@agentshield-raman/core";
 import { D1TaintStore } from "@agentshield/gateway/worker";
 import { D1CounterStore } from "@agentshield/gateway/worker";
-import { createCascadeJudge, createLlmJudge, createPromptGuardJudge } from "@agentshield/judges";
+import { createCascadeJudge, createLlmJudge, createPromptGuardJudge } from "@agentshield-raman/judges";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";

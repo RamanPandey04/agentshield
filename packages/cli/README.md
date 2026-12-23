@@ -1,7 +1,7 @@
 # AgentShield CLI
 
 `agentshield` builds a starter policy from an MCP server, validates an existing policy, and scans text using
-the local regex and heuristic detectors in `@agentshield/core`.
+the local regex and heuristic detectors in `@agentshield-raman/core`.
 
 ## Commands
 

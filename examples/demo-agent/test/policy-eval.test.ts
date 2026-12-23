@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
-import { Shield, loadPolicy } from "@agentshield/core";
+import { Shield, loadPolicy } from "@agentshield-raman/core";
 import type { AgentRunResult } from "../src/agent.js";
 import { renderMarkdownReport, runEvaluation } from "../src/eval.js";
 import type { DemoScenario } from "../src/scenarios.js";

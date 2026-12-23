@@ -3,7 +3,7 @@ import { access, readFile, writeFile } from "node:fs/promises";
 import { constants } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { Shield, loadPolicy, type Policy, type Verdict } from "@agentshield/core";
+import { Shield, loadPolicy, type Policy, type Verdict } from "@agentshield-raman/core";
 import { discoverPolicy } from "./init.js";
 
 const VERSION = "0.2.0";

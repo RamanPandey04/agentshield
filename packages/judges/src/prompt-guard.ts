@@ -1,4 +1,4 @@
-import type { Judge } from "@agentshield/core";
+import type { Judge } from "@agentshield-raman/core";
 import { postJson, type FetchImpl } from "./http.js";
 
 export interface PromptGuardOptions {

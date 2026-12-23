@@ -58,10 +58,10 @@ const defenses = [
 
 type IntegrationKey = 'mcp' | 'typescript' | 'http' | 'init';
 const integrations: { id: IntegrationKey; label: string; title: string; code: string; description: string; coming?: boolean }[] = [
-  { id: 'mcp', label: 'MCP proxy', title: 'Put a policy boundary around an MCP server', description: 'Wrap an existing stdio server. AgentShield filters tools, checks calls, and scans returned text.', code: 'npx agentshield-mcp \\\n  --policy ./policy.yaml \\\n  --agent support-bot \\\n  -- node ./your-mcp-server.js' },
+  { id: 'mcp', label: 'MCP proxy', title: 'Put a policy boundary around an MCP server', description: 'Wrap an existing stdio server. AgentShield filters tools, checks calls, and scans returned text.', code: 'npx -y @agentshield-raman/mcp \\\n  --policy ./policy.yaml \\\n  --agent support-bot \\\n  -- node ./your-mcp-server.js' },
   { id: 'typescript', label: 'TypeScript', title: 'Use the core in your own runtime', description: 'Check the call before execution, then scan the untrusted result before returning it to the model.', code: 'const shield = new Shield({ policy });\n\nconst call = await shield.checkToolCall({\n  agentId, sessionId, toolName, args\n});\n\nconst result = await shield.scanToolResult({\n  agentId, sessionId, toolName, content, trust: "untrusted"\n});' },
   { id: 'http', label: 'HTTP API', title: 'Call the gateway over HTTP', description: 'The gateway accepts the same check through a JSON endpoint for connected agents and services.', code: 'curl -X POST "$AGENTSHIELD_URL/v1/tool-calls/check" \\\n  -H "Authorization: Bearer $AGENTSHIELD_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d \'{"sessionId":"s-42","toolName":"send_email","args":{"to":"customer@example.com"}}\'' },
-  { id: 'init', label: 'Quick setup', title: 'A faster setup flow is on the way', description: 'The v0.2 initializer will help connect a command to the MCP proxy and create a starter policy.', code: 'npx agentshield init --mcp "node ./your-mcp-server.js"', coming: true },
+  { id: 'init', label: 'Quick setup', title: 'A faster setup flow is on the way', description: 'The v0.2 initializer will help connect a command to the MCP proxy and create a starter policy.', code: 'npx -y @agentshield-raman/cli init --mcp "node ./your-mcp-server.js"', coming: true },
 ];
 
 const evidenceNotes = [

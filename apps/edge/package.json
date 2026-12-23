@@ -12,9 +12,9 @@
     "build": "wrangler deploy --dry-run --outdir dist"
   },
   "dependencies": {
-    "@agentshield/core": "workspace:*",
+    "@agentshield-raman/core": "workspace:*",
     "@agentshield/gateway": "workspace:*",
-    "@agentshield/judges": "workspace:*",
+    "@agentshield-raman/judges": "workspace:*",
     "hono": "^5.0.5",
     "yaml": "^2.8.1",
     "zod": "^4.1.12"

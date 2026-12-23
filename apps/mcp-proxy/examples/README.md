@@ -5,7 +5,7 @@ The demo server exposes `lookup_order`, `send_email`, and `read_note`. `ORD-666`
 From the repository root, build the proxy package and launch the proxy with the demo server:
 
 ```sh
-pnpm --filter agentshield-mcp build
+pnpm --filter @agentshield-raman/mcp build
 node apps/mcp-proxy/dist/cli.js --policy apps/mcp-proxy/examples/policy.demo.yaml --agent support-bot -- node --experimental-strip-types apps/mcp-proxy/examples/demo-server.ts
 ```
 

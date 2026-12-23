@@ -28,8 +28,8 @@ Use Node 22 and pnpm 10.17.1, then install and build the workspace:
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm --filter @agentshield/core build
-pnpm --filter @agentshield/judges build
+pnpm --filter @agentshield-raman/core build
+pnpm --filter @agentshield-raman/judges build
 pnpm --filter @agentshield/gateway build
 ```
 
@@ -52,8 +52,8 @@ To use external services, set `DATABASE_URL` to a Postgres connection URL and/or
 Build the benchmark and its workspace dependencies:
 
 ```sh
-pnpm --filter @agentshield/core build
-pnpm --filter @agentshield/judges build
+pnpm --filter @agentshield-raman/core build
+pnpm --filter @agentshield-raman/judges build
 pnpm --filter @agentshield/bench build
 ```
 
@@ -88,7 +88,7 @@ The demo's default shield judge is cascade. Set `AGENTSHIELD_JUDGE=none` to run 
 Build the proxy and launch it with the included demo upstream server:
 
 ```sh
-pnpm --filter agentshield-mcp build
+pnpm --filter @agentshield-raman/mcp build
 node apps/mcp-proxy/dist/cli.js --policy ./apps/mcp-proxy/examples/policy.demo.yaml --agent support-bot -- node --experimental-strip-types apps/mcp-proxy/examples/demo-server.ts
 ```
 

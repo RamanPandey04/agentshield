@@ -1,4 +1,4 @@
-import { Shield } from "@agentshield/core";
+import { Shield } from "@agentshield-raman/core";
 import {
   applyD1Migration,
   createApp as createGatewayApp,
@@ -6,7 +6,7 @@ import {
   D1Store,
   D1TaintStore,
 } from "@agentshield/gateway/worker";
-import { judgeFromEnv } from "@agentshield/judges";
+import { judgeFromEnv } from "@agentshield-raman/judges";
 import { Hono } from "hono";
 import type { MiddlewareHandler } from "hono";
 import type { StatusCode } from "hono/utils/http-status";

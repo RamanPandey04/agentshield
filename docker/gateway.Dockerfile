@@ -7,7 +7,7 @@ COPY apps ./apps
 COPY bench ./bench
 COPY examples ./examples
 RUN pnpm install --frozen-lockfile --filter @agentshield/gateway...
-RUN pnpm --filter @agentshield/core build \
+RUN pnpm --filter @agentshield-raman/core build \
  && pnpm --filter @agentshield/gateway build
 RUN pnpm --filter @agentshield/gateway deploy --prod --legacy /out
 

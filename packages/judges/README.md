@@ -1,4 +1,4 @@
-# `@agentshield/judges`
+# `@agentshield-raman/judges`
 
 Provider-agnostic implementations of AgentShield's `Judge` interface. Remote judges use OpenAI-compatible chat completions over HTTP; the local classifier runs a Transformers.js ONNX model in Node. Remote clients accept an injected `fetchImpl`, so tests and callers can provide a fake transport without a key or network access.
 
@@ -81,8 +81,8 @@ export JUDGE_MODEL=your-local-model
 The package can also be wired directly:
 
 ```ts
-import { judgeFromEnv } from "@agentshield/judges";
-import { Shield } from "@agentshield/core";
+import { judgeFromEnv } from "@agentshield-raman/judges";
+import { Shield } from "@agentshield-raman/core";
 
 const judge = judgeFromEnv(process.env);
 const shield = new Shield({ policy, ...(judge === undefined ? {} : { judge }) });

@@ -2,7 +2,7 @@ import { bodyLimit } from "hono/body-limit";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { z } from "zod";
-import { redact, type Finding, type Policy, type Shield } from "@agentshield/core";
+import { redact, type Finding, type Policy, type Shield } from "@agentshield-raman/core";
 import { adminAuth, agentAuth, eitherAuth } from "./auth.js";
 import type { GatewayEnv } from "./http-types.js";
 import type { CounterStore } from "./stores.js";

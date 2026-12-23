@@ -3,7 +3,7 @@
 // its module initialisation generates random values, which Workers forbid in global scope.
 const TRANSFORMERS_MODULE = "@huggingface/transformers";
 type TransformersModule = typeof import("@huggingface/transformers");
-import type { Judge } from "@agentshield/core";
+import type { Judge } from "@agentshield-raman/core";
 
 export interface LocalClassifierOutput {
   label: string;

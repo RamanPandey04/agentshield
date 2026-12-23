@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { loadPolicy, Shield } from "@agentshield/core";
+import { loadPolicy, Shield } from "@agentshield-raman/core";
 import { createApp } from "../src/app.js";
 import { events } from "../src/db/schema.js";
 import { MemoryTaintStoreWithTtl } from "../src/stores.js";

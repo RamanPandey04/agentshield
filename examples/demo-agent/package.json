@@ -10,8 +10,8 @@
     "demo": "node dist/cli.js"
   },
   "dependencies": {
-    "@agentshield/core": "workspace:*",
-    "@agentshield/judges": "workspace:*",
+    "@agentshield-raman/core": "workspace:*",
+    "@agentshield-raman/judges": "workspace:*",
     "zod": "^4.1.12"
   }
 }

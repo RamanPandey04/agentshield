@@ -1,4 +1,4 @@
-import type { Shield, Verdict } from "@agentshield/core";
+import type { Shield, Verdict } from "@agentshield-raman/core";
 import type { ChatMessage, FunctionToolCall, LlmClient } from "./llm.js";
 import { TOOL_DEFINITIONS, executeTool, isToolArgs, type ToolName } from "./tools.js";
 import type { DemoWorld, OutboxEvent } from "./world.js";

@@ -1,17 +1,17 @@
 # AgentShield Quickstart
 
 Pick the integration that matches your setup. Each path is designed to get a basic policy check running in
-about five minutes. npm packages are **coming soon**. From this checkout, build them with:
+about five minutes. Once published, use the scoped npm packages, or build this checkout with:
 
 ```sh
-pnpm --filter agentshield build
-pnpm --filter agentshield-mcp build
+pnpm --filter @agentshield-raman/cli build
+pnpm --filter @agentshield-raman/mcp build
 ```
 
-Then replace `npx agentshield ...` below with the local equivalent:
+To run the local CLI build, use:
 
 ```sh
-pnpm --filter agentshield build && node packages/cli/dist/cli.js
+pnpm --filter @agentshield-raman/cli build && node packages/cli/dist/cli.js
 ```
 
 For the proxy, use `node apps/mcp-proxy/dist/cli.js` with the same arguments.
@@ -22,9 +22,9 @@ Generate a policy from the upstream server's advertised tools. This command star
 `tools/list`, then closes it. High-risk tools get required approval and are blocked after untrusted content.
 
 ```sh
-npx agentshield init --mcp "npx -y @modelcontextprotocol/server-filesystem /path/to/project" --agent project-files --out policy.yaml
-npx agentshield check policy.yaml
-npx agentshield-mcp --policy policy.yaml --agent project-files -- npx -y @modelcontextprotocol/server-filesystem /path/to/project
+npx -y @agentshield-raman/cli init --mcp "npx -y @modelcontextprotocol/server-filesystem /path/to/project" --agent project-files --out policy.yaml
+npx -y @agentshield-raman/cli check policy.yaml
+npx -y @agentshield-raman/mcp --policy policy.yaml --agent project-files -- npx -y @modelcontextprotocol/server-filesystem /path/to/project
 ```
 
 Review `policy.yaml` and fill in commented `domain_allowlist` and `path_prefix` placeholders. The proxy runs
@@ -38,7 +38,7 @@ Claude Desktop config (`claude_desktop_config.json`):
     "project-files": {
       "command": "npx",
       "args": [
-        "-y", "agentshield-mcp", "--policy", "/absolute/path/policy.yaml", "--agent", "project-files", "--",
+        "-y", "@agentshield-raman/mcp", "--policy", "/absolute/path/policy.yaml", "--agent", "project-files", "--",
         "npx", "-y", "@modelcontextprotocol/server-filesystem", "/absolute/path/project"
       ]
     }
@@ -47,22 +47,22 @@ Claude Desktop config (`claude_desktop_config.json`):
 ```
 
 Cursor uses the same `mcpServers` structure in its MCP settings. Claude Code can register the same command
-and arguments with `claude mcp add --transport stdio project-files -- npx -y agentshield-mcp --policy
+and arguments with `claude mcp add --transport stdio project-files -- npx -y @agentshield-raman/mcp --policy
 /absolute/path/policy.yaml --agent project-files -- npx -y @modelcontextprotocol/server-filesystem
 /absolute/path/project`. Restart the host after changing its MCP configuration.
 
 Use a different `--agent` value only if the policy contains that exact agent key. For a starter policy without
-connecting to a server, run `npx agentshield init --template coding-agent --out policy.yaml`.
+connecting to a server, run `npx -y @agentshield-raman/cli init --template coding-agent --out policy.yaml`.
 
 ## B. Use Shield in a TypeScript agent
 
-Import `Shield` and `loadPolicy` from `@agentshield/core`. Check a tool call before execution, then scan the
+Import `Shield` and `loadPolicy` from `@agentshield-raman/core`. Check a tool call before execution, then scan the
 tool result before adding it to the model conversation:
 
 ```ts
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { loadPolicy, Shield } from "@agentshield/core";
+import { loadPolicy, Shield } from "@agentshield-raman/core";
 
 const policy = loadPolicy(await readFile("policy.yaml", "utf8"));
 const shield = new Shield({ policy });

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
-import type { Judge } from "@agentshield/core";
+import type { Judge } from "@agentshield-raman/core";
 
 type JudgeResult = Awaited<ReturnType<Judge["judge"]>>;
 

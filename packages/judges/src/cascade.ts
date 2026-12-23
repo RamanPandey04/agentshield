@@ -1,4 +1,4 @@
-import type { Judge } from "@agentshield/core";
+import type { Judge } from "@agentshield-raman/core";
 
 export interface CascadeJudgeOptions {
   /** Cheap classifier (e.g. Prompt Guard). */

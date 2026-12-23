@@ -1,4 +1,4 @@
-import { redact, Shield, type Policy, type Verdict } from "@agentshield/core";
+import { redact, Shield, type Policy, type Verdict } from "@agentshield-raman/core";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";

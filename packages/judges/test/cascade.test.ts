@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Judge } from "@agentshield/core";
+import type { Judge } from "@agentshield-raman/core";
 import { createCascadeJudge } from "../src/cascade.js";
 
 const input = { text: "text", toolName: "browser" };

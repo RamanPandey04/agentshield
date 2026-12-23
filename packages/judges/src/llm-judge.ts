@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import type { Judge } from "@agentshield/core";
+import type { Judge } from "@agentshield-raman/core";
 import { z } from "zod";
 import { HttpError, postJson, type FetchImpl } from "./http.js";
 
