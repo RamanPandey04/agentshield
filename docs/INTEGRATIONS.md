@@ -68,7 +68,7 @@ For the OpenAI Agents SDK or CrewAI, put `@guarded_tool` under the framework's o
 Run any MCP server behind the proxy; poisoned or changed tools are hidden and refused:
 
 ```sh
-agentshield-mcp --policy policy.yaml --pin tools.pin.json -- npx -y @modelcontextprotocol/server-filesystem ./
+agentshield-mcp --policy policy.yaml --agent my-agent --pin tools.pin.json -- npx -y @modelcontextprotocol/server-filesystem ./
 ```
 
 ## CI (GitHub Actions)
