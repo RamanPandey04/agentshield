@@ -349,6 +349,13 @@ export function createApp(deps: CreateAppDeps): Hono<GatewayEnv> {
       }
       if (approval.status !== "approved") return rejectApproval("APPROVAL_NOT_APPROVED", "Approval is not approved or has already been used", 409, approvalId);
       if (approval.argsHash !== await hashArgs(args)) return rejectApproval("APPROVAL_ARGS_MISMATCH", "Tool arguments differ from the approved arguments", 409, approvalId);
+      // An approval waives only the approval requirement. Hard blocks that exist NOW (kill switch, decoys/canaries,
+      // argument guards, taint block) still apply, so re-run the shield before consuming the approval.
+      const current = await deps.shield.checkToolCall({ agentId, sessionId, toolName, args });
+      if (current.decision === "block") {
+        const eventId = await saveEvent(deps.store, { agentId, sessionId, toolName, kind: "tool_call", decision: "block", score: current.score, reasons: current.reasons, findings: current.findings, latencyMs: elapsed(startedAt, now), approvalId }, deps.alerts);
+        return context.json({ eventId, decision: "block", reasons: current.reasons, findings: safeFindings(current.findings), score: current.score, approvalId });
+      }
       const consumeTime = now();
       const consumed = await deps.store.consumeApproval(approvalId, consumeTime);
       if (!consumed) {
@@ -413,7 +420,9 @@ export function createApp(deps: CreateAppDeps): Hono<GatewayEnv> {
     if (isResponse(parsed)) return parsed;
     const agentId = context.get("agentId");
     const startedAt = now().getTime();
-    const verdict = await deps.shield.scanToolResult({ ...parsed, agentId });
+    // The caller can say a result is untrusted, but only the policy can make a tool's results trusted.
+    const trust = deps.shield.effectiveTrust(agentId, parsed.toolName, parsed.trust);
+    const verdict = await deps.shield.scanToolResult({ ...parsed, agentId, trust });
     const eventId = await saveEvent(deps.store, { agentId, sessionId: parsed.sessionId, toolName: parsed.toolName, kind: "tool_result", decision: verdict.decision, score: verdict.score, reasons: verdict.reasons, findings: verdict.findings, latencyMs: elapsed(startedAt, now) }, deps.alerts);
     return context.json({ eventId, decision: verdict.decision, content: verdict.content ?? parsed.content, reasons: verdict.reasons, findings: safeFindings(verdict.findings), score: verdict.score, taintSession: verdict.taintSession });
   });
@@ -561,7 +570,19 @@ export function createApp(deps: CreateAppDeps): Hono<GatewayEnv> {
 
   app.get("/v1/audit/verify", adminAuth(deps.agentKeys, deps.adminKey), async (context) => {
     const rows = await deps.store.listAuditEvents();
-    const result = await verifyEventRows(rows);
+    const result: Awaited<ReturnType<typeof verifyEventRows>> & { tailMissing?: boolean } = await verifyEventRows(rows);
+    // The surviving rows must end exactly at the recorded chain head; otherwise the newest events were deleted
+    // (a prefix of a valid chain verifies on its own). Erasure appends its own marker event, so it does not trip this.
+    const head = await deps.store.getChainHead();
+    if (head.seq > 0) {
+      const chained = rows.filter((row) => row.seq !== null && row.seq !== undefined && row.hash !== null && row.hash !== undefined);
+      const last = chained.reduce<(typeof chained)[number] | undefined>((best, row) => (best === undefined || (row.seq ?? 0) > (best.seq ?? 0) ? row : best), undefined);
+      if (last === undefined || last.seq !== head.seq || last.hash !== head.hash) {
+        result.ok = false;
+        result.tailMissing = true;
+        if (result.firstBrokenSeq === undefined) result.firstBrokenSeq = (last?.seq ?? 0) + 1;
+      }
+    }
     if (!result.ok) deps.alerts?.notify({
       category: "block",
       kind: "audit-verify-failure",

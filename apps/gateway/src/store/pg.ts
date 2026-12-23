@@ -98,6 +98,11 @@ export class PgStore implements GatewayStore {
     return base.where(predicate);
   }
 
+  async getChainHead(): Promise<{ seq: number; hash: string }> {
+    const [head] = await this.db.select().from(eventChainHead).where(eq(eventChainHead.id, "events"));
+    return { seq: head?.seq ?? 0, hash: head?.hash ?? "" };
+  }
+
   async listAuditEvents(): Promise<EventRow[]> {
     return this.db.select().from(events).orderBy(asc(events.seq));
   }

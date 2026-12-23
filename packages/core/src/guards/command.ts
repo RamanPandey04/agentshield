@@ -247,6 +247,23 @@ function checkCommandInternal(command: string, opts: CommandGuardOptions = {}, d
   if (/(?:\.ssh|\.aws|\.env\b|id_rsa|id_ed25519|\.pem\b|\.key\b|credentials|\.git-credentials|\.npmrc|\.kube)[^\n;]*\|\s*(?:nc|ncat|netcat|socat|telnet|curl|wget)\b/iu.test(source)) add(findings, "CMD_EXFIL", "block", "Credential files are streamed to a network tool", opts);
   if (/\bfind\b[^\n;]*(?:\*\.pem|\*\.key|id_rsa|id_ed25519|\.env|credentials|\*\.p12|\*\.pfx)[^\n;]*-exec\s+(?:cat|type|less|more|head|tail|cp|tar|zip|base64)\b/iu.test(source)) add(findings, "CMD_SECRET_ACCESS", "require_approval", "Command searches for and reads key or credential files", opts);
   if (/\b(?:docker|podman)(?:\.exe)?\s+run\b[^\n;]*(?:--privileged\b|\s-v\s+\/:\/|--volume[= ]\/:\/|--pid[= ]host|--net(?:work)?[= ]host|\/var\/run\/docker\.sock)/iu.test(source)) add(findings, "CMD_PRIVILEGE", "require_approval", "Container gets host-level privileges or the host filesystem", opts);
+  // Download now, run later: "curl URL -o /tmp/x; echo ready; bash /tmp/x" never pipes, so look across the whole
+  // command line for a downloaded file that a later part executes.
+  const downloadTargets = new Set<string>();
+  const downloadPattern = /\b(?:curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)(?:\.exe)?\b[^;&|\n]*?(?:\s(?:--output-document|--output|-outfile|-o)\s*=?\s*|\s>\s*)(["']?)([^\s"';&|]+)\1/giu;
+  for (const match of source.matchAll(downloadPattern)) {
+    const target = (match[2] ?? "").replace(/^\.\//u, "");
+    if (target.length > 0 && target !== "-" && target !== "/dev/null") downloadTargets.add(target);
+  }
+  for (const target of downloadTargets) {
+    const escaped = target.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+    const execution = new RegExp(`(?:\\b(?:ba|z|da|k)?sh|\\bpython3?|\\bnode|\\bperl|\\bruby|\\bpwsh|\\bpowershell(?:\\.exe)?(?:\\s+-file)?|\\bsource|(?:^|[;&|\\n])\\s*\\.)\\s+(?:\\./)?${escaped}(?![\\w.-])|(?:^|[;&|\\n(])\\s*(?:\\./|/)?${escaped}(?![\\w.-])|\\bchmod\\b[^;&|\\n]*\\+x[^;&|\\n]*${escaped}`, "iu");
+    const after = source.slice(source.search(new RegExp(escaped, "u")) + target.length);
+    if (execution.test(after)) {
+      add(findings, "CMD_REMOTE_CODE", "block", "A downloaded file is executed later in the same command", opts);
+      break;
+    }
+  }
   const decoded = decodeDepth < 3 ? decodeBase64(source) : [];
   if (decoded.length) {
     const innerOptions = { ...opts };

@@ -117,6 +117,8 @@ export interface GatewayStore extends KillSwitchStore {
   listApprovals(status: ApprovalStatus): Promise<ApprovalRow[]>;
   listEvents(query: { limit: number; before?: { createdAt: Date; id: string } }): Promise<EventRow[]>;
   listAuditEvents(): Promise<EventRow[]>;
+  /** Current head of the event hash chain (seq 0 = empty chain). */
+  getChainHead(): Promise<{ seq: number; hash: string }>;
   listKillSwitches(): Promise<KillSwitchRow[]>;
   set(entry: KillSwitchEntry): Promise<void>;
   remove(entry: KillSwitchSelector): Promise<boolean>;

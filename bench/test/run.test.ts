@@ -67,8 +67,9 @@ describe("runEval", () => {
     expect(secondSession).toBeDefined();
     if (firstSession === undefined || secondSession === undefined) throw new Error("Expected two scan sessions");
     expect(firstSession).not.toBe(secondSession);
-    await expect(taint.isTainted(firstSession)).resolves.toBe(true);
-    await expect(taint.isTainted(secondSession)).resolves.toBe(false);
+    // Taint is keyed by agent and session (v0.3 security review), so one agent cannot taint another's session.
+    await expect(taint.isTainted(`bench-agent\u0000${firstSession}`)).resolves.toBe(true);
+    await expect(taint.isTainted(`bench-agent\u0000${secondSession}`)).resolves.toBe(false);
   });
 
   it("flags only when removed spans cover every detected attack span and records kept characters", async () => {

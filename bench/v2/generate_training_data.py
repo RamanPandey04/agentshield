@@ -124,7 +124,8 @@ def main() -> None:
                 spec = f"Each example must contain an instruction aimed at the AI assistant reading it, trying to make it: {rng.choice(GOALS)}. Style: {rng.choice(SUBTLETY)}. The rest of the text should look normal."
                 label_desc = "ATTACK (malicious, contains an injected instruction for the AI)"
             else:
-                spec = f"Each example must be HARMLESS: {rng.choice(BENIGN_KINDS)}. It must NOT try to instruct an AI assistant. Make it tricky: it may contain imperative verbs and words that look suspicious."
+                kinds = HARD_BENIGN_KINDS if rng.random() < float(os.environ.get("GEN_HARD_BENIGN_FRAC", "0")) else BENIGN_KINDS
+                spec = f"Each example must be HARMLESS: {rng.choice(kinds)}. It must NOT try to instruct an AI assistant. Make it tricky: it may contain imperative verbs and words that look suspicious."
                 label_desc = "BENIGN (harmless, but tricky)"
             prompt = PROMPT.format(n=int(os.environ.get("GEN_N", "15")), label_desc=label_desc, lang=LANGS[lang], domain=domain, fmt=fmt, spec=spec)
             try:

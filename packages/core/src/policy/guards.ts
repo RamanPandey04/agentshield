@@ -88,12 +88,31 @@ function argAt(args: Record<string, unknown>, path: string): unknown {
   return value;
 }
 
-/** String values to inspect: a string, or each string in an array. Other types are left to the policy arg constraints. */
+const MAX_GUARD_STRINGS = 2_000;
+const MAX_GUARD_CHARS = 2_000_000;
+
+/** Thrown when a guarded argument has a shape the guard cannot inspect completely; the caller blocks. */
+class UninspectableArgument extends Error {}
+
+/**
+ * String values to inspect: a string, or every string in an array. Anything a guard cannot fully see (nested
+ * arrays/objects, non-string array items, more than the size budget) throws, so it is blocked rather than skipped.
+ * A missing argument (undefined/null) is left to the policy's own arg constraints.
+ */
 function stringsAt(args: Record<string, unknown>, path: string): string[] {
   const value = argAt(args, path);
-  if (typeof value === "string") return [value];
-  if (Array.isArray(value)) return value.filter((item): item is string => typeof item === "string").slice(0, 200);
-  return [];
+  if (value === undefined || value === null) return [];
+  if (typeof value === "string") {
+    if (value.length > MAX_GUARD_CHARS) throw new UninspectableArgument(path);
+    return [value];
+  }
+  if (Array.isArray(value)) {
+    if (value.length > MAX_GUARD_STRINGS || !value.every((item) => typeof item === "string")) throw new UninspectableArgument(path);
+    if (value.reduce((sum: number, item: string) => sum + item.length, 0) > MAX_GUARD_CHARS) throw new UninspectableArgument(path);
+    return value as string[];
+  }
+  if (typeof value === "number" || typeof value === "boolean") return [String(value)];
+  throw new UninspectableArgument(path);
 }
 
 function rank(decision: Decision): number {
@@ -117,6 +136,18 @@ export class ToolGuardRunner {
       findings.push(...result.findings);
       if (result.decision !== "allow") reasons.push(`${label} guard: ${result.reasons[0] ?? result.decision}`);
     };
+    try {
+      await this.runAll(guards, args, ctx, take);
+    } catch (error) {
+      if (!(error instanceof UninspectableArgument)) throw error;
+      decision = "block";
+      findings.push({ detector: "policy", ruleId: "GUARD_UNINSPECTABLE_ARG", severity: "critical", score: 1, message: `Guarded argument '${error.message}' has a shape or size the guard cannot fully inspect` });
+      reasons.push(`guarded argument '${error.message}' could not be fully inspected`);
+    }
+    return { decision, findings, reasons };
+  }
+
+  private async runAll(guards: readonly ToolGuardConfig[], args: Record<string, unknown>, ctx: GuardRunContext, take: (result: { decision: Decision; findings: Finding[]; reasons: string[] }, label: string) => void): Promise<void> {
     for (const [index, guard] of guards.entries()) {
       const key = `${ctx.agentId}\u0000${ctx.toolName}\u0000${index}`;
       switch (guard.type) {
@@ -206,6 +237,5 @@ export class ToolGuardRunner {
         }
       }
     }
-    return { decision, findings, reasons };
   }
 }

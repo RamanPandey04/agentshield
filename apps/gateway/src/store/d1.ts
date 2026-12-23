@@ -107,6 +107,11 @@ export class D1Store implements GatewayStore {
     return base.where(predicate);
   }
 
+  async getChainHead(): Promise<{ seq: number; hash: string }> {
+    const head = await this.database.prepare("SELECT seq, hash FROM event_chain_head WHERE id = 'events' LIMIT 1").first<{ seq: number; hash: string }>();
+    return { seq: head?.seq ?? 0, hash: head?.hash ?? "" };
+  }
+
   async listAuditEvents(): Promise<EventRow[]> {
     return this.db.select().from(d1Events).orderBy(asc(d1Events.seq));
   }

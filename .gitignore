@@ -11,3 +11,5 @@ bench/v2/results/*.local.json
 packages/cli/templates/
 __pycache__/
 bench/v2/kaggle/kernel/
+bench/v2/data/gen-v3/
+bench/v2/data/gen-v4/

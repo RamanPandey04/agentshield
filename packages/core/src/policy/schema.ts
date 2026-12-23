@@ -30,6 +30,8 @@ const ToolPolicySchema = z.object({
   approval: z.enum(["required"]).optional(),
   args: z.record(z.string(), ArgConstraintSchema).optional(),
   allow_extra_args: z.boolean().optional(),
+  /** Results of this tool may be treated as trusted. Callers can only downgrade trust, never claim it (default: untrusted). */
+  result_trust: z.enum(["trusted", "untrusted"]).optional(),
   /** Argument guards (shell command, URL/SSRF, package install, SQL, path, payment, message) run before the call. */
   guards: z.array(ToolGuardSchema).max(20).optional(),
 });
@@ -38,6 +40,9 @@ const AgentPolicySchema = z.object({
   tools: z.record(z.string(), ToolPolicySchema),
   after_untrusted_content: z.object({
     mode: z.enum(["block", "approval"]),
+    /** "session" (default): taint the session that read untrusted text. "agent": taint every session of the agent,
+     * so starting a fresh session id does not escape the rule. */
+    scope: z.enum(["session", "agent"]).optional(),
     tools: z.array(z.string()),
   }).optional(),
   budget: z.object({

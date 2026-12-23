@@ -102,7 +102,17 @@ export class CredentialBroker {
     let out = text;
     const findings: Finding[] = [];
     for (const secret of this.source.all()) {
-      if (secret.value.length < 8 || !out.includes(secret.value)) continue;
+      // Short secrets (PINs, OTPs) are scrubbed too, but only as whole tokens so "1234" is not cut out of "41234".
+      if (secret.value.length === 0) continue;
+      if (secret.value.length < 8) {
+        const escaped = secret.value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+        const pattern = new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`, "gu");
+        if (!pattern.test(out)) continue;
+        out = out.replace(pattern, `{{secret:${secret.name}}}`);
+        findings.push({ detector: "secret", ruleId: "CRED_ECHOED", severity: "high", score: 0.8, message: `A tool result echoed secret ${secret.name}; it was replaced by its placeholder` });
+        continue;
+      }
+      if (!out.includes(secret.value)) continue;
       out = out.split(secret.value).join(`{{secret:${secret.name}}}`);
       findings.push({ detector: "secret", ruleId: "CRED_ECHOED", severity: "high", score: 0.8, message: `A tool result echoed secret ${secret.name}; it was replaced by its placeholder` });
     }

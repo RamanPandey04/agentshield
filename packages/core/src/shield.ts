@@ -292,7 +292,7 @@ export class Shield {
     }
     let tainted: boolean;
     try {
-      tainted = await this.taintStore.isTainted(input.sessionId);
+      tainted = await this.taintStore.isTainted(this.taintKey(input.agentId, input.sessionId));
     } catch {
       const finding: Finding = { detector: "policy", ruleId: "POLICY_TAINT_STORE_FAILURE", severity: "critical", score: 1, message: "Session taint state could not be read" };
       return { decision: "block", findings: [finding], reasons: ["session taint state could not be read"], taintSession: false, score: 1 };
@@ -426,6 +426,23 @@ export class Shield {
     return verdict;
   }
 
+  /**
+   * Taint is keyed by agent AND session, so one agent cannot taint (or clear) another agent's session by reusing its
+   * session id; with after_untrusted_content.scope = "agent" the whole agent is tainted.
+   */
+  private taintKey(agentId: string, sessionId: string): string {
+    const scope = this.policy.agents[agentId]?.after_untrusted_content?.scope ?? "session";
+    return scope === "agent" ? `agent\u0000${agentId}` : `${agentId}\u0000${sessionId}`;
+  }
+
+  /**
+   * Effective trust of a tool result: a caller may mark a result untrusted, but "trusted" is honoured only when the
+   * policy says this tool's results are trusted (result_trust: trusted). An agent cannot exempt its own input.
+   */
+  effectiveTrust(agentId: string, toolName: string, claimed: "trusted" | "untrusted"): "trusted" | "untrusted" {
+    return claimed === "trusted" && this.policy.agents[agentId]?.tools[toolName]?.result_trust === "trusted" ? "trusted" : "untrusted";
+  }
+
   /** Screen a user's own message before the agent acts on it: direct jailbreaks and context flooding. */
   async checkUserInput(input: { agentId: string; sessionId: string; text: string }): Promise<Verdict> {
     const jailbreak = detectJailbreak(input.text);
@@ -535,7 +552,7 @@ export class Shield {
     }
     if (input.trust === "untrusted") {
       try {
-        await this.taintStore.taint(input.sessionId);
+        await this.taintStore.taint(this.taintKey(input.agentId, input.sessionId));
       } catch {
         const failure: Finding = { detector: "policy", ruleId: "POLICY_TAINT_STORE_FAILURE", severity: "critical", score: 1, message: "Session taint state could not be stored" };
         findings.push(failure);

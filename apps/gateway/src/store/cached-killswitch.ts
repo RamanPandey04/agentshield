@@ -6,7 +6,7 @@ interface CacheValue {
   entries: readonly KillSwitchEntry[];
 }
 
-/** Cache matching kill-switch reads for at most five seconds and clear cache on mutations. */
+/** Cache active kill-switch matches for at most five seconds (never "no match") and clear the cache on mutations. */
 export class CachedKillSwitchStore implements KillSwitchStore {
   private readonly cache = new Map<string, CacheValue>();
 
@@ -22,7 +22,9 @@ export class CachedKillSwitchStore implements KillSwitchStore {
     if (found !== undefined && found.expiresAt > current) return found.entries;
     if (found !== undefined) this.cache.delete(key);
     const entries = await this.store.findMatches(context);
-    if (this.ttlMs > 0) {
+    // Only ACTIVE switches are cached. Caching "no switch" would let another instance's activation be ignored for
+    // up to the TTL; a cached active switch can only over-block for a few seconds after it is lifted (fail-safe).
+    if (this.ttlMs > 0 && entries.length > 0) {
       if (this.cache.size >= 512) this.cache.clear();
       this.cache.set(key, { expiresAt: current + this.ttlMs, entries });
     }

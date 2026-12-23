@@ -1,5 +1,6 @@
-import { resolve, sep } from "node:path";
-import { checkCommand, checkPackageInstall, checkPath, checkUrl, loadPolicy, scanRulesFile, Shield, type Finding } from "@agentshield-raman/core";
+import { realpathSync } from "node:fs";
+import { dirname, resolve, sep } from "node:path";
+import { checkCommand, checkPackageInstall, checkPath, checkResolvedPath, checkUrl, loadPolicy, scanRulesFile, Shield, type Finding } from "@agentshield-raman/core";
 
 /**
  * `agentshield hook claude-code`: a Claude Code PreToolUse / PostToolUse hook.
@@ -71,6 +72,38 @@ function responseText(value: unknown): string {
   }
 }
 
+/**
+ * Real location of a path: resolve symlinks of the longest existing prefix, then re-append the parts that do not
+ * exist yet (a file about to be created). A workspace symlink "docs -> ~/.ssh" must not make docs/config look safe.
+ */
+function realLocation(path: string): string {
+  let current = resolve(path);
+  const tail: string[] = [];
+  for (let depth = 0; depth < 64; depth += 1) {
+    try {
+      return resolve(realpathSync.native(current), ...tail.reverse());
+    } catch {
+      const parent = dirname(current);
+      if (parent === current) return resolve(path);
+      tail.push(current.slice(parent.length).replace(/^[\\/]/u, ""));
+      current = parent;
+    }
+  }
+  return resolve(path);
+}
+
+/** Text a write/edit tool would insert: Write.content, Edit.new_string, MultiEdit.edits[].new_string, NotebookEdit.new_source. */
+function insertedText(args: Record<string, unknown>): string {
+  const parts: string[] = [];
+  for (const key of ["content", "new_string", "new_source"]) if (typeof args[key] === "string") parts.push(args[key] as string);
+  if (Array.isArray(args.edits)) {
+    for (const edit of args.edits) {
+      if (edit !== null && typeof edit === "object" && typeof (edit as { new_string?: unknown }).new_string === "string") parts.push((edit as { new_string: string }).new_string);
+    }
+  }
+  return parts.join("\n");
+}
+
 /** Evaluate one hook event; pure apart from the guards, so it is easy to test. */
 export async function runClaudeCodeHook(raw: string, opts: { allowPrivate?: boolean } = {}): Promise<HookOutcome> {
   let input: HookInput;
@@ -104,12 +137,19 @@ export async function runClaudeCodeHook(raw: string, opts: { allowPrivate?: bool
   if (tool === "Read" || tool === "Write" || tool === "Edit" || tool === "MultiEdit" || tool === "NotebookEdit") {
     const file = typeof args.file_path === "string" ? args.file_path : typeof args.notebook_path === "string" ? args.notebook_path : "";
     const op = tool === "Read" ? "read" : "write";
-    const path = checkPath(file, { op, roots: [cwd], platform: sep === "\\" ? "win32" : "posix" });
+    const platform = sep === "\\" ? "win32" : "posix";
+    const path = checkPath(file, { op, roots: [cwd], platform });
     let decision = path.decision as string;
     const findings = [...path.findings];
+    // Lexical checks cannot see symlinks: check the real target too (and the real root, which may itself be a link).
+    const real = checkResolvedPath(realLocation(resolve(cwd, file)), { op, roots: [realLocation(cwd)], platform });
+    if (rank(real.decision) > rank(decision)) decision = real.decision;
+    findings.push(...real.findings);
     if (op === "write" && RULES_FILE.test(file)) {
-      const content = typeof args.content === "string" ? args.content : typeof args.new_string === "string" ? args.new_string : "";
+      const content = insertedText(args);
       const rules = scanRulesFile({ path: file, content });
+      // An edit format we cannot read on an agent rules file is refused rather than waved through.
+      if (content.length === 0 && (tool === "MultiEdit" || tool === "NotebookEdit")) decision = rank(decision) > rank("require_approval") ? decision : "require_approval";
       if (rank(rules.decision) > rank(decision)) decision = rules.decision;
       findings.push(...rules.findings);
     }
