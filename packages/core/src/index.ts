@@ -1,4 +1,4 @@
-export const VERSION = "0.1.0";
+export const VERSION = "0.3.0";
 
 export type { Decision, Finding, Judge, Severity, TaintStore, ToolCallInput, ToolResultInput, Verdict } from "./types.js";
 export { PolicySchema, loadPolicy } from "./policy/schema.js";

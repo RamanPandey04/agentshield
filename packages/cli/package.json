@@ -1,6 +1,6 @@
 {
   "name": "@agentshield-raman/cli",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "AgentShield CLI: generate least-privilege policies for MCP servers, validate policies and scan text.",
   "type": "module",
   "bin": {

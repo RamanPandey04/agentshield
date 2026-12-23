@@ -1,6 +1,6 @@
 {
   "name": "@agentshield-raman/judges",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "description": "Optional model judges and cascades for AgentShield tool-result scanning.",
   "keywords": ["agentshield", "ai-security", "prompt-injection", "llm-judge", "guardrails"],
   "repository": { "type": "git", "url": "git+https://github.com/RamanPandey04/agentshield.git", "directory": "packages/judges" },

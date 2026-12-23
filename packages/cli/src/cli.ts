@@ -11,7 +11,7 @@ import { scanMcpPackage } from "./scanMcp.js";
 import { complianceMatrix, formatCompliance } from "./compliance.js";
 import { CLAUDE_CODE_SETTINGS, runClaudeCodeHook } from "./hook.js";
 
-const VERSION = "0.2.0";
+const VERSION = "0.3.0";
 const TEMPLATE_NAMES = ["support-bot", "coding-agent", "browser-agent", "readonly"] as const;
 type TemplateName = (typeof TEMPLATE_NAMES)[number];
 type Trust = "trusted" | "untrusted";

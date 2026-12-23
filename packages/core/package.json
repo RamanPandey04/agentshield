@@ -1,6 +1,6 @@
 {
   "name": "@agentshield-raman/core",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "description": "Core policy engine, prompt-injection detectors, redaction, and tool-result scanning for AgentShield.",
   "keywords": ["agentshield", "ai-security", "mcp", "prompt-injection", "policy"],
   "repository": { "type": "git", "url": "git+https://github.com/RamanPandey04/agentshield.git", "directory": "packages/core" },
