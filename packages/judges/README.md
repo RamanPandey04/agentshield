@@ -30,7 +30,7 @@ The `llm`, `prompt-guard`, and `cascade` modes require an API key. `local` needs
 
 ### Local ONNX model
 
-Point `LOCAL_MODEL_PATH` at the exported transformers.js-compatible AgentShield-Indic folder. It should contain `config.json`, tokenizer files, `onnx/model.onnx`, and `onnx/model_quantized.onnx` with labels `benign` and `injection`. The local judge calls Transformers.js v4 with `pipeline("text-classification", modelPath, { dtype: "q8" | "fp32", local_files_only: true })` and requests all class scores to read the configured positive class probability; remote model access is disabled for this load.
+Point `LOCAL_MODEL_PATH` at a transformers.js-compatible AgentShield-Indic folder. The published model is on Hugging Face: `huggingface-cli download Raman8340/agentshield-indic-v3 --local-dir /opt/models/agentshield-indic` (int8 `onnx/model_quantized.onnx`, the default; `onnx/model.onnx` is needed only with `LOCAL_MODEL_QUANTIZED=false`). Labels are `benign` and `injection`. The local judge calls Transformers.js v4 with `pipeline("text-classification", modelPath, { dtype: "q8" | "fp32", local_files_only: true })` and requests all class scores to read the configured positive class probability; remote model access is disabled for this load.
 
 ```sh
 export AGENTSHIELD_JUDGE=local

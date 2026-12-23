@@ -136,8 +136,11 @@ What this shows, honestly:
   injections, BIPIA contexts), with every row near any test case removed. The model was chosen on the dev split
   (e5-base over e5-small) and the test sets were run once.
 - **Speed:** v3 is multilingual-e5-base (279 MB int8 ONNX, int8 agrees with fp32 on 168/168 dev cases). On a
-  laptop CPU it takes about 1 s per check after a 10 s first load (v2, e5-small, took ~60 ms). Use
-  `AGENTSHIELD_JUDGE=local-cascade` so the regexes settle the easy cases and the model only sees the rest.
+  laptop CPU it takes about 1 s per check after a 10 s first load (v2, e5-small, took ~60 ms). Run it with
+  `AGENTSHIELD_JUDGE=local` (no API key) and the default `screen: "grey"`, so the model is only called when the
+  regexes are unsure; `screen: "untrusted"` sends every untrusted result to it (more recall, more latency).
+  Download: `huggingface-cli download Raman8340/agentshield-indic-v3 --local-dir models/indic-v3` and set
+  `LOCAL_MODEL_PATH=models/indic-v3`. Model card: [huggingface.co/Raman8340/agentshield-indic-v3](https://huggingface.co/Raman8340/agentshield-indic-v3).
 - **Its weak spots:** 4 of 39 harmless free-form texts were flagged (10.3% FPR, double the LLM judge), and
   Hinglish free-form recall is 0.50. The free-form set is small (78 cases), so each case moves recall by ~2.6
   points.
