@@ -14,3 +14,5 @@ export { MemoryTaintStore } from "./taint.js";
 export { Shield } from "./shield.js";
 export { segmentText } from "./segment.js";
 export type { Segment } from "./segment.js";
+export { scanToolDefinitions, pinManifest, diffManifest, detectShadowing } from "./mcp/manifest.js";
+export type { ManifestDiff, ManifestFinding, ManifestPin, ManifestScan, ManifestToolScan, ToolDefinition } from "./mcp/manifest.js";
