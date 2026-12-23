@@ -1,4 +1,4 @@
-import type { Judge } from "@agentshield/core";
+import type { Judge } from "@agentshield-raman/core";
 import { createCascadeJudge } from "./cascade.js";
 import { createLlmJudge } from "./llm-judge.js";
 import { createPromptGuardJudge } from "./prompt-guard.js";

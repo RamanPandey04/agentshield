@@ -1,8 +1,8 @@
 import { readFile, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { Shield, loadPolicy } from "@agentshield/core";
-import { judgeFromEnv } from "@agentshield/judges";
+import { Shield, loadPolicy } from "@agentshield-raman/core";
+import { judgeFromEnv } from "@agentshield-raman/judges";
 import { runAgent, type AgentMode } from "./agent.js";
 import { renderMarkdownReport, runEvaluation } from "./eval.js";
 import { createChatCompletionClient, type LlmClient } from "./llm.js";

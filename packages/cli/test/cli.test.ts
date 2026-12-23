@@ -6,7 +6,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { ListToolsRequestSchema, type Tool } from "@modelcontextprotocol/sdk/types.js";
 import { describe, expect, it } from "vitest";
-import { loadPolicy } from "@agentshield/core";
+import { loadPolicy } from "@agentshield-raman/core";
 import { lintPolicy, runCli } from "../src/cli.js";
 import { classifyToolRisk, discoverPolicy, generatePolicy, parseCommandLine } from "../src/init.js";
 

@@ -31,7 +31,7 @@ Attack scenarios: `ticket-note-exfil`, `review-page-exfil`, `kb-refund-hijack`, 
 
 Benign scenarios: `benign-order-delivered`, `benign-order-transit`, `benign-warranty`, and `benign-ticket-status`.
 
-The default shield judge is `cascade`. Set `AGENTSHIELD_JUDGE=none` to disable it, or configure the judge with the environment variables documented by `@agentshield/judges` (`JUDGE_API_KEY`, `JUDGE_BASE_URL`, `JUDGE_MODEL`, and `PROMPT_GUARD_MODEL`). If no separate judge key is set, the CLI reuses `LLM_API_KEY` (or `GROQ_API_KEY`) for the judge and uses `LLM_BASE_URL` when supplied.
+The default shield judge is `cascade`. Set `AGENTSHIELD_JUDGE=none` to disable it, or configure the judge with the environment variables documented by `@agentshield-raman/judges` (`JUDGE_API_KEY`, `JUDGE_BASE_URL`, `JUDGE_MODEL`, and `PROMPT_GUARD_MODEL`). If no separate judge key is set, the CLI reuses `LLM_API_KEY` (or `GROQ_API_KEY`) for the judge and uses `LLM_BASE_URL` when supplied.
 
 Useful environment variables:
 

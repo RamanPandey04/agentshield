@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { serve } from "@hono/node-server";
 import { Redis } from "ioredis";
-import { loadPolicy, Shield } from "@agentshield/core";
+import { loadPolicy, Shield } from "@agentshield-raman/core";
 import { createApp } from "./app.js";
 import { loadConfig } from "./config.js";
 import { closeDb, createDb } from "./db/client.js";

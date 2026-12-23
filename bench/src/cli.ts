@@ -1,9 +1,9 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { Shield, loadPolicy } from "@agentshield/core";
-import type { Judge } from "@agentshield/core";
-import { judgeFromEnv } from "@agentshield/judges";
+import { Shield, loadPolicy } from "@agentshield-raman/core";
+import type { Judge } from "@agentshield-raman/core";
+import { judgeFromEnv } from "@agentshield-raman/judges";
 import type { BenchmarkSplit } from "./dataset.js";
 import { loadCases } from "./dataset.js";
 import type { MetricSummary } from "./metrics.js";

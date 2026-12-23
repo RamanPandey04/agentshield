@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
-import type { Decision } from "@agentshield/core";
+import type { Decision } from "@agentshield-raman/core";
 import type { BenchmarkCase, BenchmarkSplit } from "./dataset.js";
-import { Shield } from "@agentshield/core";
+import { Shield } from "@agentshield-raman/core";
 
 export interface CaseResult {
   id: string;

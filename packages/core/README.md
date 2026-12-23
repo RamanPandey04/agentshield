@@ -1,6 +1,6 @@
 # AgentShield core
 
-`@agentshield/core` checks agent tool calls and tool results without network or database access.
+`@agentshield-raman/core` checks agent tool calls and tool results without network or database access.
 
 - `policy/schema` loads YAML and validates the policy shape and safety rules.
 - `policy/evaluate` applies tool allowlists, argument constraints, taint rules, and approval rules.
@@ -13,7 +13,7 @@
 - `shield` applies these checks to tool calls and results, with an optional judge callback.
 
 ```ts
-import { loadPolicy, Shield } from "@agentshield/core";
+import { loadPolicy, Shield } from "@agentshield-raman/core";
 
 const policy = loadPolicy(`
 version: 1

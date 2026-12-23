@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
-import { MemoryTaintStore, Shield, loadPolicy } from "@agentshield/core";
-import type { ToolResultInput, Verdict } from "@agentshield/core";
+import { MemoryTaintStore, Shield, loadPolicy } from "@agentshield-raman/core";
+import type { ToolResultInput, Verdict } from "@agentshield-raman/core";
 import type { BenchmarkCase } from "../src/dataset.js";
 import { runEval } from "../src/run.js";
 

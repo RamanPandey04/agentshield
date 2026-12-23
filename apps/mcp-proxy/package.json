@@ -1,23 +1,32 @@
 {
-  "name": "agentshield-mcp",
+  "name": "@agentshield-raman/mcp",
   "version": "0.1.0",
   "description": "MCP stdio proxy that applies AgentShield policy checks, result scanning, and approvals.",
   "keywords": ["agentshield", "mcp", "security", "prompt-injection", "proxy"],
-  "repository": { "type": "git", "url": "https://github.com/RamanPandey04/agentshield", "directory": "apps/mcp-proxy" },
+  "repository": { "type": "git", "url": "git+https://github.com/RamanPandey04/agentshield.git", "directory": "apps/mcp-proxy" },
   "homepage": "https://agentshield.trygrid.workers.dev",
   "bugs": { "url": "https://github.com/RamanPandey04/agentshield/issues" },
   "license": "Apache-2.0",
   "engines": { "node": ">=22" },
+  "publishConfig": { "access": "public" },
   "type": "module",
+  "main": "dist/proxy.js",
+  "types": "dist/proxy.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/proxy.d.ts",
+      "default": "./dist/proxy.js"
+    }
+  },
   "bin": { "agentshield-mcp": "dist/cli.js" },
-  "files": ["dist", "examples/policy.demo.yaml"],
+  "files": ["dist", "examples/policy.demo.yaml", "README.md"],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run"
   },
   "dependencies": {
-    "@agentshield/core": "workspace:*",
+    "@agentshield-raman/core": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "zod": "^4.1.12"
   }

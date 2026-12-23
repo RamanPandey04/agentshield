@@ -1,6 +1,6 @@
 # AgentShield gateway
 
-The gateway wraps `@agentshield/core` with API-key authentication, per-agent budgets, approvals, session taint, and a Drizzle audit log. Local development uses embedded PGlite by default; set `DATABASE_URL` to use Postgres.
+The gateway wraps `@agentshield-raman/core` with API-key authentication, per-agent budgets, approvals, session taint, and a Drizzle audit log. Local development uses embedded PGlite by default; set `DATABASE_URL` to use Postgres.
 
 ## Run locally
 
@@ -17,7 +17,7 @@ $env:PORT = "8787"
 Then run:
 
 ```sh
-pnpm --filter @agentshield/core build
+pnpm --filter @agentshield-raman/core build
 pnpm --filter @agentshield/gateway build
 pnpm --filter @agentshield/gateway dev
 ```

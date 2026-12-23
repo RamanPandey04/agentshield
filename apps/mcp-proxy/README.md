@@ -1,6 +1,6 @@
 # AgentShield MCP Proxy
 
-`agentshield-mcp` wraps an existing stdio MCP server. It checks every `tools/call` with `Shield.checkToolCall` before forwarding it, then scans each text result with `Shield.scanToolResult` before returning it to the MCP client.
+`@agentshield-raman/mcp` wraps an existing stdio MCP server. It checks every `tools/call` with `Shield.checkToolCall` before forwarding it, then scans each text result with `Shield.scanToolResult` before returning it to the MCP client.
 
 ## Architecture
 
@@ -21,7 +21,7 @@ The proxy advertises only the MCP tools capability. It forwards `tools/list` aft
 Build the workspace package, then run:
 
 ```sh
-pnpm --filter agentshield-mcp build
+pnpm --filter @agentshield-raman/mcp build
 node apps/mcp-proxy/dist/cli.js \
   --policy ./apps/mcp-proxy/examples/policy.demo.yaml \
   --agent support-bot \
@@ -41,15 +41,15 @@ Use the built CLI as the client command and pass the upstream command after `--`
     "orders-shielded": {
       "command": "node",
       "args": [
-        "C:/path/to/agentshield-mcp/apps/mcp-proxy/dist/cli.js",
+        "C:/path/to/agentshield/apps/mcp-proxy/dist/cli.js",
         "--policy",
-        "C:/path/to/agentshield-mcp/apps/mcp-proxy/examples/policy.demo.yaml",
+        "C:/path/to/agentshield/apps/mcp-proxy/examples/policy.demo.yaml",
         "--agent",
         "support-bot",
         "--",
         "node",
         "--experimental-strip-types",
-        "C:/path/to/agentshield-mcp/apps/mcp-proxy/examples/demo-server.ts"
+        "C:/path/to/agentshield/apps/mcp-proxy/examples/demo-server.ts"
       ]
     }
   }

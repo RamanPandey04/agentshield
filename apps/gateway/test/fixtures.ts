@@ -1,5 +1,5 @@
 import { afterEach, beforeEach } from "vitest";
-import { loadPolicy, Shield } from "@agentshield/core";
+import { loadPolicy, Shield } from "@agentshield-raman/core";
 import { createApp } from "../src/app.js";
 import type { GatewayDb } from "../src/db/client.js";
 import { closeDb, createDb } from "../src/db/client.js";

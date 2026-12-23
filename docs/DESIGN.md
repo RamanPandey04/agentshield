@@ -165,7 +165,7 @@ No network calls, no database, no logging of raw secrets. Every function is dete
 
 ## Gateway contract (phase 2)
 
-`apps/gateway` is a Hono app (`@hono/node-server`) that wraps `Shield` from `@agentshield/core` and adds
+`apps/gateway` is a Hono app (`@hono/node-server`) that wraps `Shield` from `@agentshield-raman/core` and adds
 authentication, budgets, approvals and an audit log. `createApp(deps)` builds the app from injected
 dependencies so tests run without a network; `src/server.ts` wires real ones from env.
 
