@@ -5,6 +5,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Shield, loadPolicy, type Policy, type Verdict } from "@agentshield-raman/core";
 import { discoverPolicy } from "./init.js";
+import { scanRulesDirectory } from "./scanRules.js";
 
 const VERSION = "0.2.0";
 const TEMPLATE_NAMES = ["support-bot", "coding-agent", "browser-agent", "readonly"] as const;
@@ -18,6 +19,7 @@ Usage:
   agentshield init --template <support-bot|coding-agent|browser-agent|readonly> [--out policy.yaml] [--force]
   agentshield check <policy.yaml>
   agentshield scan [file|-] [--policy policy.yaml] [--trust untrusted|trusted] [--json]
+  agentshield scan-rules [dir]
   agentshield --help
   agentshield --version
 
@@ -210,6 +212,18 @@ async function scanCommand(args: string[], io: CliIO): Promise<number> {
   return result.decision === "block" ? 2 : 0;
 }
 
+async function scanRulesCommand(args: string[], io: CliIO): Promise<number> {
+  if (args.length > 1) throw new Error("Usage: agentshield scan-rules [dir]");
+  const directory = args[0] ?? process.cwd();
+  const summary = await scanRulesDirectory(directory);
+  io.stdout(`Scanned ${summary.scanned} rules files; ${summary.blocked} blocked; ${summary.skipped} oversized.\n`);
+  for (const item of summary.results) {
+    io.stdout(`${item.result.decision.toUpperCase()} ${item.path}\n`);
+    for (const finding of item.result.findings) io.stdout(`  ${finding.ruleId} (${finding.severity}): ${finding.message}\n`);
+  }
+  return summary.blocked > 0 ? 1 : 0;
+}
+
 export async function runCli(args: string[], io: CliIO = processIO): Promise<number> {
   const [command, ...rest] = args;
   if (command === undefined || command === "--help" || command === "-h" || command === "help") {
@@ -227,6 +241,7 @@ export async function runCli(args: string[], io: CliIO = processIO): Promise<num
     return checkCommand(path, io);
   }
   if (command === "scan") return scanCommand(rest, io);
+  if (command === "scan-rules") return scanRulesCommand(rest, io);
   throw new Error(`Unknown command: ${command}\nRun agentshield --help for usage.`);
 }
 
