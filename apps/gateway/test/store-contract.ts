@@ -136,5 +136,30 @@ export function runStoreContract(name: string, createStore: () => Promise<StoreC
         latencyMs: { p50: null, p95: null },
       });
     });
+
+    it("erases only selected session records and verifies the bridged hash range", async () => {
+      await handle.store.saveEvent({ agentId: "agent-a", sessionId: "erase-me", kind: "tool_call", toolName: "lookup", decision: "allow", score: 0, ruleIds: [], reasons: [], findings: [], latencyMs: 1, createdAt: date });
+      await handle.store.saveEvent({ agentId: "agent-a", sessionId: "keep-me", kind: "tool_call", toolName: "lookup", decision: "allow", score: 0, ruleIds: [], reasons: [], findings: [], latencyMs: 1, createdAt: date });
+      await handle.store.createApproval({ id: id("21"), agentId: "agent-a", sessionId: "erase-me", toolName: "pay", argsRedacted: {}, argsHash: "h", expiresAt: new Date(date.getTime() + 60_000) });
+      await handle.store.createApproval({ id: id("22"), agentId: "agent-a", sessionId: "keep-me", toolName: "pay", argsRedacted: {}, argsHash: "h", expiresAt: new Date(date.getTime() + 60_000) });
+
+      const result = await handle.store.eraseData({ sessionIds: ["erase-me"] });
+      expect(result).toMatchObject({ removedEvents: 1, removedApprovals: 1, erased: [{ firstSeq: 1, lastSeq: 1 }] });
+      expect((await handle.store.getApproval(id("21")))).toBeUndefined();
+      expect((await handle.store.getApproval(id("22")))?.status).toBe("pending");
+      expect((await handle.store.listAuditEvents()).filter((row) => row.kind !== "erasure").map((row) => row.sessionId)).toEqual(["keep-me"]);
+      expect(await verifyEventRows(await handle.store.listAuditEvents())).toMatchObject({ ok: true, erased: [{ firstSeq: 1, lastSeq: 1 }] });
+    });
+
+    it("purges rows before a date while retaining newer session records", async () => {
+      await handle.store.saveEvent({ agentId: "agent-a", sessionId: "old", kind: "tool_call", toolName: "lookup", decision: "allow", score: 0, ruleIds: [], reasons: [], findings: [], latencyMs: 1, createdAt: new Date(date.getTime() - 1000) });
+      await handle.store.saveEvent({ agentId: "agent-a", sessionId: "new", kind: "tool_call", toolName: "lookup", decision: "allow", score: 0, ruleIds: [], reasons: [], findings: [], latencyMs: 1, createdAt: date });
+      await handle.store.createApproval({ id: id("23"), createdAt: new Date(date.getTime() - 1000), agentId: "agent-a", sessionId: "old", toolName: "pay", argsRedacted: {}, argsHash: "h", expiresAt: new Date(date.getTime() + 60_000) });
+      const result = await handle.store.purgeBefore(date);
+      expect(result).toMatchObject({ removedEvents: 1, removedApprovals: 1 });
+      expect((await handle.store.getApproval(id("23")))).toBeUndefined();
+      expect((await handle.store.listAuditEvents()).filter((row) => row.kind !== "erasure").map((row) => row.sessionId)).toEqual(["new"]);
+      expect((await verifyEventRows(await handle.store.listAuditEvents())).ok).toBe(true);
+    });
   });
 }

@@ -9,6 +9,7 @@ import { closeDb, createDb } from "./db/client.js";
 import { migrateDb } from "./db/migrate.js";
 import { PgStore } from "./store/pg.js";
 import { CachedKillSwitchStore } from "./store/cached-killswitch.js";
+import { AlertDispatcher, createAlertSinks } from "./alerts.js";
 import { MemoryCounterStore, MemoryTaintStoreWithTtl, RedisCounterStore, RedisTaintStore, type RedisLike } from "./stores.js";
 
 async function main(): Promise<void> {
@@ -41,7 +42,12 @@ async function main(): Promise<void> {
 
   const store = new PgStore(db);
   const killSwitch = new KillSwitch(new CachedKillSwitchStore(store));
-  const app = createApp({ shield: new Shield({ policy, taint, killSwitch }), policy, store, counters, agentKeys: config.agentKeys, adminKey: config.adminKey, killSwitch });
+  const alerts = new AlertDispatcher(createAlertSinks(config.alerts), config.alerts.minimum ?? "approval");
+  const app = createApp({ shield: new Shield({ policy, taint, killSwitch }), policy, store, counters, agentKeys: config.agentKeys, adminKey: config.adminKey, killSwitch, alerts, ...(config.alerts.dashboardUrl === undefined ? {} : { dashboardUrl: config.alerts.dashboardUrl }) });
+  const retentionTimer = config.retentionDays === undefined ? undefined : setInterval(() => {
+    void store.purgeBefore(new Date(Date.now() - config.retentionDays! * 86_400_000)).catch(() => undefined);
+  }, 86_400_000);
+  retentionTimer?.unref();
   const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
     process.stdout.write(`AgentShield gateway listening on http://localhost:${info.port}\n`);
   });
@@ -50,6 +56,7 @@ async function main(): Promise<void> {
     if (shuttingDown) return;
     shuttingDown = true;
     server.close();
+    if (retentionTimer !== undefined) clearInterval(retentionTimer);
     if (redis !== undefined) await redis.quit();
     await closeDb(db);
   };

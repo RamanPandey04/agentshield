@@ -14,6 +14,14 @@ export interface WorkerBindings {
   PLAYGROUND_DAILY_JUDGE_CAP?: string;
   TURNSTILE_SITE_KEY?: string;
   TURNSTILE_SECRET_KEY?: string;
+  ALERT_WEBHOOK_URL?: string;
+  ALERT_WEBHOOK_SECRET?: string;
+  ALERT_SLACK_WEBHOOK_URL?: string;
+  ALERT_TELEGRAM_BOT_TOKEN?: string;
+  ALERT_TELEGRAM_CHAT_ID?: string;
+  ALERT_MIN_SEVERITY?: "block" | "approval" | "all";
+  DASHBOARD_URL?: string;
+  RETENTION_DAYS?: string;
 }
 
 export type WorkerHonoEnv = {

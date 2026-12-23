@@ -9,6 +9,7 @@ import type { CounterStore } from "./stores.js";
 import type { EventKind, GatewayStore, NewEvent } from "./store/types.js";
 import { verifyEventRows } from "./store/event-chain.js";
 import type { KillSwitchSelector } from "./store/types.js";
+import type { AlertDispatcher } from "./alerts.js";
 
 const CALL_SCHEMA = z.object({
   sessionId: z.string().trim().min(1).max(256),
@@ -60,8 +61,19 @@ const DECISION_SCHEMA = z.object({
 }).strict();
 
 const STATUS_SCHEMA = z.enum(["pending", "approved", "rejected", "consumed", "expired"]);
+const BATCH_DECISION_SCHEMA = z.object({
+  ids: z.array(z.uuid()).min(1).max(100),
+  decision: z.enum(["approve", "reject"]),
+  reviewer: z.string().trim().min(1).max(200),
+}).strict();
+const ERASURE_SCHEMA = z.object({
+  agentId: z.string().trim().min(1).max(256).optional(),
+  sessionIds: z.array(z.string().trim().min(1).max(256)).min(1).max(100).optional(),
+  before: z.iso.datetime().optional(),
+}).strict().refine((value) => value.agentId !== undefined || value.sessionIds !== undefined || value.before !== undefined);
 
-interface CreateAppDeps {
+/** Dependencies for constructing the gateway API and its optional alert delivery. */
+export interface CreateAppDeps {
   shield: Shield;
   policy: Policy;
   store: GatewayStore;
@@ -70,6 +82,8 @@ interface CreateAppDeps {
   adminKey: string;
   killSwitch?: KillSwitch;
   now?: () => Date;
+  alerts?: AlertDispatcher;
+  dashboardUrl?: string;
 }
 
 interface SafeFinding {
@@ -141,7 +155,7 @@ async function saveEvent(store: GatewayStore, input: {
   findings: Finding[];
   latencyMs: number;
   approvalId?: string;
-}): Promise<string> {
+}, alerts?: AlertDispatcher): Promise<string> {
   const findings = safeFindings(input.findings);
   const event: NewEvent = {
     agentId: input.agentId,
@@ -156,7 +170,75 @@ async function saveEvent(store: GatewayStore, input: {
     latencyMs: input.latencyMs,
     ...(input.approvalId === undefined ? {} : { approvalId: input.approvalId }),
   };
-  return store.saveEvent(event);
+  const id = await store.saveEvent(event);
+  const triggered = event.ruleIds.filter((ruleId) => ["HONEY_TRIGGERED", "CANARY_LEAK", "CANARY_PROMPT_LEAK"].includes(ruleId));
+  const criticalBlock = input.decision === "block" && findings.some((finding) => finding.severity === "critical");
+  if (criticalBlock || triggered.length > 0) alerts?.notify({
+    category: "block",
+    kind: triggered.length > 0 ? "threat-triggered" : "critical-block",
+    agentId: input.agentId,
+    decision: input.decision,
+    toolName: input.toolName,
+    ruleIds: triggered.length > 0 ? triggered : event.ruleIds,
+    reasons: input.reasons,
+  });
+  return id;
+}
+
+function summaryForRules(ruleIds: readonly string[]): string {
+  const normalized = ruleIds.map((ruleId) => ruleId.toUpperCase());
+  if (normalized.some((ruleId) => ruleId.startsWith("PAY_") && /NEW[_-]?PAYEE/u.test(ruleId))) return "New payee for a payment";
+  if (normalized.some((ruleId) => ruleId.startsWith("CMD_") && /FORCE.*PUSH|PUSH.*FORCE/u.test(ruleId))) return "Force push to a shared branch";
+  const mappings: Array<[string, string]> = [
+    ["CMD_", "Command needs review"], ["URL_", "External URL access needs review"], ["PKG_", "Package change needs review"],
+    ["SQL_", "Database query needs review"], ["FS_", "File system change needs review"], ["PAY_", "Payment needs review"],
+    ["MSG_", "Message needs review"], ["POLICY_", "Policy requires review"], ["LOOP_", "Repeated action needs review"],
+    ["MANIFEST_", "Manifest change needs review"],
+  ];
+  for (const ruleId of normalized) {
+    const mapping = mappings.find(([prefix]) => ruleId.startsWith(prefix));
+    if (mapping !== undefined) return mapping[1];
+  }
+  return "This tool call needs review";
+}
+
+function approvalRisk(deps: CreateAppDeps, approval: { agentId: string; toolName: string }): "low" | "medium" | "high" {
+  return deps.policy.agents[approval.agentId]?.tools[approval.toolName]?.risk ?? "medium";
+}
+
+async function approvalSummary(store: GatewayStore, approvalId: string): Promise<string> {
+  const events = await store.listAuditEvents();
+  const event = events.find((candidate) => candidate.approvalId === approvalId && candidate.decision === "require_approval");
+  return summaryForRules(event?.ruleIds ?? []);
+}
+
+function dashboardApprovalUrl(base: string | undefined, id: string): string | undefined {
+  if (base === undefined) return undefined;
+  try {
+    const url = new URL(base);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return undefined;
+    url.username = "";
+    url.password = "";
+    url.search = "";
+    url.hash = "";
+    return `${url.origin}${url.pathname.replace(/\/+$/u, "")}/approvals/${encodeURIComponent(id)}`;
+  } catch {
+    return undefined;
+  }
+}
+
+function alertsApproval(deps: CreateAppDeps, input: { id: string; agentId: string; toolName: string; ruleIds: string[]; reasons: string[] }): void {
+  deps.alerts?.notify({
+    category: "approval",
+    kind: "approval-created",
+    agentId: input.agentId,
+    decision: "require_approval",
+    toolName: input.toolName,
+    ruleIds: input.ruleIds,
+    reasons: input.reasons,
+    approvalId: input.id,
+    ...(dashboardApprovalUrl(deps.dashboardUrl, input.id) === undefined ? {} : { dashboardUrl: dashboardApprovalUrl(deps.dashboardUrl, input.id)! }),
+  });
 }
 
 async function readJson<T>(context: Context<GatewayEnv>, schema: z.ZodType<T>): Promise<T | Response> {
@@ -223,7 +305,7 @@ export function createApp(deps: CreateAppDeps): Hono<GatewayEnv> {
         findings: [finding],
         latencyMs: elapsed(startedAt, now),
         ...(auditApprovalId === undefined ? {} : { approvalId: auditApprovalId }),
-      });
+      }, deps.alerts);
       return context.json(errorBody(code, message), status);
     };
 
@@ -234,7 +316,7 @@ export function createApp(deps: CreateAppDeps): Hono<GatewayEnv> {
         const count = await deps.counters.incr(`budget:${agentId}:minute:${minute}`, 60);
         if (count > minuteLimit) {
           const finding: Finding = { detector: "policy", ruleId: "BUDGET_EXCEEDED", severity: "high", score: 1, message: "Per-minute tool call budget was exceeded" };
-          await saveEvent(deps.store, { agentId, sessionId, toolName, kind: "tool_call", decision: "block", score: 1, reasons: ["calls per minute budget exceeded"], findings: [finding], latencyMs: elapsed(startedAt, now) });
+          await saveEvent(deps.store, { agentId, sessionId, toolName, kind: "tool_call", decision: "block", score: 1, reasons: ["calls per minute budget exceeded"], findings: [finding], latencyMs: elapsed(startedAt, now) }, deps.alerts);
           return context.json(errorBody("BUDGET_EXCEEDED", "Per-minute tool call budget was exceeded"), 429);
         }
       }
@@ -244,7 +326,7 @@ export function createApp(deps: CreateAppDeps): Hono<GatewayEnv> {
         const count = await deps.counters.incr(`budget:${agentId}:day:${day}`, 86400);
         if (count > dayLimit) {
           const finding: Finding = { detector: "policy", ruleId: "BUDGET_EXCEEDED", severity: "high", score: 1, message: "Daily tool call budget was exceeded" };
-          await saveEvent(deps.store, { agentId, sessionId, toolName, kind: "tool_call", decision: "block", score: 1, reasons: ["calls per day budget exceeded"], findings: [finding], latencyMs: elapsed(startedAt, now) });
+          await saveEvent(deps.store, { agentId, sessionId, toolName, kind: "tool_call", decision: "block", score: 1, reasons: ["calls per day budget exceeded"], findings: [finding], latencyMs: elapsed(startedAt, now) }, deps.alerts);
           return context.json(errorBody("BUDGET_EXCEEDED", "Daily tool call budget was exceeded"), 429);
         }
       }
@@ -277,7 +359,7 @@ export function createApp(deps: CreateAppDeps): Hono<GatewayEnv> {
         }
         return rejectApproval("APPROVAL_NOT_APPROVED", "Approval is not approved or has already been used", 409, approvalId);
       }
-      const eventId = await saveEvent(deps.store, { agentId, sessionId, toolName, kind: "tool_call", decision: "allow", score: 0, reasons: ["approved tool call consumed"], findings: [], latencyMs: elapsed(startedAt, now), approvalId });
+      const eventId = await saveEvent(deps.store, { agentId, sessionId, toolName, kind: "tool_call", decision: "allow", score: 0, reasons: ["approved tool call consumed"], findings: [], latencyMs: elapsed(startedAt, now), approvalId }, deps.alerts);
       return context.json({ eventId, decision: "allow", reasons: ["approved tool call consumed"], findings: [], score: 0, approvalId });
     }
 
@@ -307,6 +389,13 @@ export function createApp(deps: CreateAppDeps): Hono<GatewayEnv> {
       findings: verdict.findings,
       latencyMs: elapsed(startedAt, now),
       ...(createdApprovalId === undefined ? {} : { approvalId: createdApprovalId }),
+    }, deps.alerts);
+    if (createdApprovalId !== undefined) alertsApproval(deps, {
+      id: createdApprovalId,
+      agentId,
+      toolName,
+      ruleIds: [...new Set(verdict.findings.map((finding) => finding.ruleId))],
+      reasons: verdict.reasons,
     });
     return context.json({
       eventId,
@@ -325,7 +414,7 @@ export function createApp(deps: CreateAppDeps): Hono<GatewayEnv> {
     const agentId = context.get("agentId");
     const startedAt = now().getTime();
     const verdict = await deps.shield.scanToolResult({ ...parsed, agentId });
-    const eventId = await saveEvent(deps.store, { agentId, sessionId: parsed.sessionId, toolName: parsed.toolName, kind: "tool_result", decision: verdict.decision, score: verdict.score, reasons: verdict.reasons, findings: verdict.findings, latencyMs: elapsed(startedAt, now) });
+    const eventId = await saveEvent(deps.store, { agentId, sessionId: parsed.sessionId, toolName: parsed.toolName, kind: "tool_result", decision: verdict.decision, score: verdict.score, reasons: verdict.reasons, findings: verdict.findings, latencyMs: elapsed(startedAt, now) }, deps.alerts);
     return context.json({ eventId, decision: verdict.decision, content: verdict.content ?? parsed.content, reasons: verdict.reasons, findings: safeFindings(verdict.findings), score: verdict.score, taintSession: verdict.taintSession });
   });
 
@@ -336,7 +425,7 @@ export function createApp(deps: CreateAppDeps): Hono<GatewayEnv> {
     if (parsed.agentId !== agentId) return context.json(errorBody("AGENT_MISMATCH", "Body agentId must match the authenticated agent"), 403);
     const startedAt = now().getTime();
     const verdict = await deps.shield.checkUserInput(parsed);
-    const eventId = await saveEvent(deps.store, { agentId, sessionId: parsed.sessionId, toolName: "user_input", kind: "input", decision: verdict.decision, score: verdict.score, reasons: verdict.reasons, findings: verdict.findings, latencyMs: elapsed(startedAt, now) });
+    const eventId = await saveEvent(deps.store, { agentId, sessionId: parsed.sessionId, toolName: "user_input", kind: "input", decision: verdict.decision, score: verdict.score, reasons: verdict.reasons, findings: verdict.findings, latencyMs: elapsed(startedAt, now) }, deps.alerts);
     return context.json({ eventId, decision: verdict.decision, reasons: verdict.reasons, findings: safeFindings(verdict.findings), score: verdict.score });
   });
 
@@ -347,7 +436,7 @@ export function createApp(deps: CreateAppDeps): Hono<GatewayEnv> {
     if (parsed.agentId !== agentId) return context.json(errorBody("AGENT_MISMATCH", "Body agentId must match the authenticated agent"), 403);
     const startedAt = now().getTime();
     const verdict = await deps.shield.checkModelOutput({ agentId, sessionId: parsed.sessionId, text: parsed.text, ...(parsed.format === undefined ? {} : { format: parsed.format }) });
-    const eventId = await saveEvent(deps.store, { agentId, sessionId: parsed.sessionId, toolName: "model_output", kind: "output", decision: verdict.decision, score: verdict.score, reasons: verdict.reasons, findings: verdict.findings, latencyMs: elapsed(startedAt, now) });
+    const eventId = await saveEvent(deps.store, { agentId, sessionId: parsed.sessionId, toolName: "model_output", kind: "output", decision: verdict.decision, score: verdict.score, reasons: verdict.reasons, findings: verdict.findings, latencyMs: elapsed(startedAt, now) }, deps.alerts);
     const content = verdict.content ?? (verdict.decision === "block" ? "" : parsed.text);
     return context.json({ eventId, decision: verdict.decision, content, reasons: verdict.reasons, findings: safeFindings(verdict.findings), score: verdict.score });
   });
@@ -359,7 +448,7 @@ export function createApp(deps: CreateAppDeps): Hono<GatewayEnv> {
     if (parsed.agentId !== agentId) return context.json(errorBody("AGENT_MISMATCH", "Body agentId must match the authenticated agent"), 403);
     const startedAt = now().getTime();
     const verdict = await deps.shield.checkMemoryWrite({ text: parsed.text, source: parsed.source, trust: parsed.trust, ...(parsed.key === undefined ? {} : { key: parsed.key }) });
-    const eventId = await saveEvent(deps.store, { agentId, sessionId: parsed.sessionId, toolName: "memory_write", kind: "memory", decision: verdict.decision, score: verdict.score, reasons: verdict.reasons, findings: verdict.findings, latencyMs: elapsed(startedAt, now) });
+    const eventId = await saveEvent(deps.store, { agentId, sessionId: parsed.sessionId, toolName: "memory_write", kind: "memory", decision: verdict.decision, score: verdict.score, reasons: verdict.reasons, findings: verdict.findings, latencyMs: elapsed(startedAt, now) }, deps.alerts);
     return context.json({ eventId, decision: verdict.decision, reasons: verdict.reasons, findings: safeFindings(verdict.findings), score: verdict.score });
   });
 
@@ -377,6 +466,8 @@ export function createApp(deps: CreateAppDeps): Hono<GatewayEnv> {
       agentId: approval.agentId,
       sessionId: approval.sessionId,
       toolName: approval.toolName,
+      risk: approvalRisk(deps, approval),
+      summary: await approvalSummary(deps.store, approval.id),
       args: approval.argsRedacted,
       status: approval.status,
       reviewer: approval.reviewer,
@@ -399,6 +490,29 @@ export function createApp(deps: CreateAppDeps): Hono<GatewayEnv> {
       return context.json(errorBody("APPROVAL_NOT_PENDING", "Approval has already received a decision"), 409);
     }
     return context.json(result);
+  });
+
+  app.post("/v1/approvals/decisions", adminAuth(deps.agentKeys, deps.adminKey), async (context) => {
+    const parsed = await readJson(context, BATCH_DECISION_SCHEMA);
+    if (isResponse(parsed)) return parsed;
+    const decided: string[] = [];
+    const skipped: Array<{ id: string; reason: string }> = [];
+    const status = parsed.decision === "approve" ? "approved" : "rejected";
+    for (const id of [...new Set(parsed.ids)]) {
+      const approval = await deps.store.getApproval(id);
+      if (approval === undefined) {
+        skipped.push({ id, reason: "not_found" });
+        continue;
+      }
+      if (status === "approved" && approvalRisk(deps, approval) === "high") {
+        skipped.push({ id, reason: "high_risk_requires_individual_decision" });
+        continue;
+      }
+      const result = await deps.store.decideApproval(id, status, parsed.reviewer, now());
+      if (result === undefined) skipped.push({ id, reason: "not_pending" });
+      else decided.push(id);
+    }
+    return context.json({ decision: parsed.decision, decided, skipped });
   });
 
   app.get("/v1/approvals", adminAuth(deps.agentKeys, deps.adminKey), async (context) => {
@@ -447,7 +561,35 @@ export function createApp(deps: CreateAppDeps): Hono<GatewayEnv> {
 
   app.get("/v1/audit/verify", adminAuth(deps.agentKeys, deps.adminKey), async (context) => {
     const rows = await deps.store.listAuditEvents();
-    return context.json(await verifyEventRows(rows));
+    const result = await verifyEventRows(rows);
+    if (!result.ok) deps.alerts?.notify({
+      category: "block",
+      kind: "audit-verify-failure",
+      agentId: "system",
+      decision: "block",
+      ruleIds: ["AUDIT_VERIFY_FAILED"],
+      reasons: ["Audit event chain verification failed"],
+      ...(result.firstBrokenSeq === undefined ? {} : { count: result.firstBrokenSeq }),
+    });
+    return context.json(result);
+  });
+
+  app.delete("/v1/sessions/:sessionId/data", adminAuth(deps.agentKeys, deps.adminKey), async (context) => {
+    const sessionId = z.string().trim().min(1).max(256).safeParse(context.req.param("sessionId"));
+    if (!sessionId.success) return context.json(errorBody("VALIDATION_ERROR", "Session id is invalid"), 400);
+    const result = await deps.store.eraseData({ sessionIds: [sessionId.data] });
+    return context.json(result);
+  });
+
+  app.post("/v1/erasure", adminAuth(deps.agentKeys, deps.adminKey), async (context) => {
+    const parsed = await readJson(context, ERASURE_SCHEMA);
+    if (isResponse(parsed)) return parsed;
+    const result = await deps.store.eraseData({
+      ...(parsed.agentId === undefined ? {} : { agentId: parsed.agentId }),
+      ...(parsed.sessionIds === undefined ? {} : { sessionIds: parsed.sessionIds }),
+      ...(parsed.before === undefined ? {} : { before: new Date(parsed.before) }),
+    });
+    return context.json(result);
   });
 
   app.get("/v1/kill-switches", adminAuth(deps.agentKeys, deps.adminKey), async (context) => {
@@ -474,6 +616,7 @@ export function createApp(deps: CreateAppDeps): Hono<GatewayEnv> {
       ...(expiresAt === undefined ? {} : { expiresAt: new Date(expiresAt).getTime() }),
     };
     await deps.killSwitch.activate(entry);
+    deps.alerts?.notify({ category: "approval", kind: "kill-switch-created", agentId: "agentId" in entry ? entry.agentId : "system", decision: "activated", ...( "toolName" in entry ? { toolName: entry.toolName } : {}), ruleIds: ["KILL_SWITCH_CREATED"], reasons: [] });
     return context.json({ killSwitch: {
       ...entry,
       expiresAt: entry.expiresAt === undefined ? null : new Date(entry.expiresAt).toISOString(),
@@ -486,6 +629,7 @@ export function createApp(deps: CreateAppDeps): Hono<GatewayEnv> {
     if (isResponse(parsed)) return parsed;
     const removed = await deps.killSwitch.deactivate(parsed as KillSwitchSelector);
     if (!removed) return context.json(errorBody("NOT_FOUND", "Kill switch was not found"), 404);
+    deps.alerts?.notify({ category: "approval", kind: "kill-switch-removed", agentId: parsed.scope === "agent" ? parsed.agentId : "system", decision: "removed", ...(parsed.scope === "tool" ? { toolName: parsed.toolName } : {}), ruleIds: ["KILL_SWITCH_REMOVED"], reasons: [] });
     return context.json({ deleted: true });
   });
 
@@ -499,3 +643,7 @@ export function createApp(deps: CreateAppDeps): Hono<GatewayEnv> {
 
   return app;
 }
+
+export { AlertDispatcher, createAlertSinks } from "./alerts.js";
+export type { Alert, AlertSink, AlertSettings, AlertClass } from "./alerts.js";
+export type { ErasureSelector, ErasureResult, ErasureMetadata, ErasedRange } from "./store/types.js";

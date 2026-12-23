@@ -6,7 +6,7 @@ export const d1Events = sqliteTable("events", {
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   agentId: text("agent_id").notNull(),
   sessionId: text("session_id").notNull(),
-  kind: text("kind", { enum: ["tool_call", "tool_result", "input", "output", "memory"] }).notNull(),
+  kind: text("kind", { enum: ["tool_call", "tool_result", "input", "output", "memory", "erasure"] }).notNull(),
   toolName: text("tool_name").notNull(),
   decision: text("decision", { enum: ["allow", "redact", "block", "require_approval"] }).notNull(),
   score: real("score").notNull(),
@@ -18,6 +18,7 @@ export const d1Events = sqliteTable("events", {
   seq: integer("seq"),
   prevHash: text("prev_hash"),
   hash: text("hash"),
+  erasure: text("erasure", { mode: "json" }).$type<import("./types.js").ErasureMetadata | null>(),
 }, (table) => [
   index("events_created_at_id_idx").on(desc(table.createdAt), table.id),
   index("events_agent_created_at_idx").on(table.agentId, desc(table.createdAt)),

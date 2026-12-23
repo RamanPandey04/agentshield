@@ -1,6 +1,6 @@
 import { index, integer, jsonb, pgEnum, pgTable, real, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
-export const eventKind = pgEnum("event_kind", ["tool_call", "tool_result", "input", "output", "memory"]);
+export const eventKind = pgEnum("event_kind", ["tool_call", "tool_result", "input", "output", "memory", "erasure"]);
 export const eventDecision = pgEnum("event_decision", ["allow", "redact", "block", "require_approval"]);
 export const approvalStatus = pgEnum("approval_status", ["pending", "approved", "rejected", "consumed", "expired"]);
 export const killSwitchScope = pgEnum("kill_switch_scope", ["global", "agent", "session", "tool"]);
@@ -22,6 +22,7 @@ export const events = pgTable("events", {
   seq: integer("seq"),
   prevHash: text("prev_hash"),
   hash: text("hash"),
+  erasure: jsonb("erasure").$type<import("../store/types.js").ErasureMetadata | null>(),
 }, (table) => [
   index("events_created_at_id_idx").on(table.createdAt.desc(), table.id),
   index("events_agent_created_at_idx").on(table.agentId, table.createdAt.desc()),

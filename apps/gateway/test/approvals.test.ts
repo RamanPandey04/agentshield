@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { approvals, events } from "../src/db/schema.js";
-import { createContext, agentHeaders, adminHeaders, otherAgentKey, jsonResponse } from "./fixtures.js";
+import { createContext, agentHeaders, adminHeaders, otherAgentKey, jsonResponse, policyYaml } from "./fixtures.js";
 
 async function requestApproval(app: Awaited<ReturnType<typeof createContext>>["app"], args: Record<string, unknown> = { amount_inr: 400 }): Promise<string> {
   const response = await app.request("/v1/tool-calls/check", { method: "POST", headers: agentHeaders(), body: JSON.stringify({ sessionId: "approval-session", toolName: "create_payment_link", args }) });
@@ -142,5 +142,46 @@ describe("argument-bound approvals", () => {
     await requestApproval(app, { amount_inr: 400 });
     const rows = await db.select().from(events);
     expect(JSON.stringify(rows)).not.toContain("amount_inr\":400");
+  });
+
+  it("returns approval risk and a one-line summary derived from rule ids", async () => {
+    const { app } = await createContext();
+    const id = await requestApproval(app);
+    const response = await app.request(`/v1/approvals/${id}`, { headers: adminHeaders() });
+    expect(await jsonResponse(response)).toMatchObject({ risk: "high", summary: "Policy requires review" });
+  });
+
+  it("batch approves low and medium risk approvals while skipping high risk", async () => {
+    const mediumPolicy = policyYaml.replace("risk: high\n        args:\n          to:", "risk: medium\n        args:\n          to:");
+    const { app, store } = await createContext({ policy: mediumPolicy });
+    const idLow = "00000000-0000-4000-8000-000000000031";
+    const idMedium = "00000000-0000-4000-8000-000000000032";
+    const idHigh = "00000000-0000-4000-8000-000000000033";
+    for (const [id, toolName] of [[idLow, "lookup_order"], [idMedium, "send_email"], [idHigh, "create_payment_link"]] as const) {
+      await store.createApproval({ id, agentId: "support-bot", sessionId: "batch", toolName, argsRedacted: {}, argsHash: "hash", expiresAt: new Date(Date.now() + 60_000) });
+    }
+    const response = await app.request("/v1/approvals/decisions", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify({ ids: [idLow, idMedium, idHigh], decision: "approve", reviewer: "operator" }),
+    });
+    expect(await jsonResponse(response)).toEqual({
+      decision: "approve",
+      decided: [idLow, idMedium],
+      skipped: [{ id: idHigh, reason: "high_risk_requires_individual_decision" }],
+    });
+    expect((await store.getApproval(idLow))?.status).toBe("approved");
+    expect((await store.getApproval(idMedium))?.status).toBe("approved");
+    expect((await store.getApproval(idHigh))?.status).toBe("pending");
+  });
+
+  it("rejects batch decisions from a non-admin", async () => {
+    const { app } = await createContext();
+    const response = await app.request("/v1/approvals/decisions", {
+      method: "POST",
+      headers: agentHeaders(),
+      body: JSON.stringify({ ids: ["00000000-0000-4000-8000-000000000034"], decision: "approve", reviewer: "agent" }),
+    });
+    expect(response.status).toBe(403);
   });
 });
