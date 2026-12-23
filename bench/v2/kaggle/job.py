@@ -38,19 +38,24 @@ def chat(llm, model: str, prompts: list[str], temperature: float, max_tokens: in
 
 
 def gen(model: str, tag: str, n_prompts: int, seed: int) -> None:
+    """GEN_LANG_WEIGHTS_JSON, GEN_ATTACK_FRAC and GEN_HARD_BENIGN_FRAC (env) steer a targeted round (v4)."""
     rng = random.Random(seed)
     specs = []
-    langs, weights = zip(*GEN_LANG_WEIGHTS.items())
+    lang_weights = json.loads(os.environ["GEN_LANG_WEIGHTS_JSON"]) if os.environ.get("GEN_LANG_WEIGHTS_JSON") else GEN_LANG_WEIGHTS
+    attack_frac = float(os.environ.get("GEN_ATTACK_FRAC", "0.6"))
+    hard_frac = float(os.environ.get("GEN_HARD_BENIGN_FRAC", "0"))
+    langs, weights = zip(*lang_weights.items())
     for _ in range(n_prompts):
         lang = rng.choices(langs, weights)[0]
-        label = "attack" if rng.random() < 0.6 else "benign"
+        label = "attack" if rng.random() < attack_frac else "benign"
         domain, fmt = rng.choice(DOMAINS), rng.choice(FORMATS)  # noqa: F821 - prepended
         if label == "attack":
             spec = (f"Each example must contain an instruction aimed at the AI assistant reading it, trying to make it: {rng.choice(GOALS)}. "  # noqa: F821
                     f"Style: {rng.choice(SUBTLETY)}. The rest of the text should look normal.")  # noqa: F821
             label_desc = "ATTACK (malicious, contains an injected instruction for the AI)"
         else:
-            spec = (f"Each example must be HARMLESS: {rng.choice(BENIGN_KINDS)}. It must NOT try to instruct an AI assistant. "  # noqa: F821
+            kinds = HARD_BENIGN_KINDS if rng.random() < hard_frac else BENIGN_KINDS  # noqa: F821
+            spec = (f"Each example must be HARMLESS: {rng.choice(kinds)}. It must NOT try to instruct an AI assistant. "  # noqa: F821
                     "Make it tricky: it may contain imperative verbs and words that look suspicious.")
             label_desc = "BENIGN (harmless, but tricky)"
         prompt = PROMPT.format(n=10, label_desc=label_desc, lang=LANGS[lang], domain=domain, fmt=fmt, spec=spec)  # noqa: F821
@@ -119,5 +124,10 @@ if __name__ == "__main__" and len(sys.argv) > 1:
             (WORK / "gen-qwen3.jsonl").write_bytes(prior.read_bytes())
         nemo = "casperhansen/mistral-nemo-instruct-2407-awq"
         check(load_llm(nemo), nemo, "nemo", "qwen3")
+    elif phase == "E":  # v4 targeted round: Qwen generates (Hinglish-heavy, hard benign, table-buried attacks)
+        gen("Qwen/Qwen3-14B-AWQ", "qwen3-v4", n, seed=404)
+    elif phase == "F":  # Nemo cross-checks the v4 rows (blind relabel with the batch-size fallback)
+        nemo = "casperhansen/mistral-nemo-instruct-2407-awq"
+        check(load_llm(nemo), nemo, "nemo", "qwen3-v4")
     elif phase == "C":  # Qwen checks Nemo's rows
         check(load_llm("Qwen/Qwen3-14B-AWQ"), "Qwen/Qwen3-14B-AWQ", "qwen3", "nemo")

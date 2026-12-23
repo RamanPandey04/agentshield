@@ -28,10 +28,12 @@ def main() -> None:
     n_prompts = os.environ.get("N_PROMPTS", "400")
     phases = tuple(os.environ.get("PHASES", "A,B,C").split(","))
     sources = [s for s in os.environ.get("DATASETS", "").split(",") if s]
+    # Steering knobs for gen() are forwarded into the kernel (no secrets live in GEN_* variables).
+    passthrough = {k: v for k, v in os.environ.items() if k in ("GEN_LANG_WEIGHTS_JSON", "GEN_ATTACK_FRAC", "GEN_HARD_BENIGN_FRAC")}
     run = f'''import base64, os, subprocess, sys, time
 subprocess.run([sys.executable, "-m", "pip", "install", "-q", "vllm"], check=True)
 open("/kaggle/working/job.py", "w", encoding="utf-8").write(base64.b64decode("{payload}").decode("utf-8"))
-env = dict(os.environ, N_PROMPTS="{n_prompts}", VLLM_WORKER_MULTIPROC_METHOD="spawn")
+env = dict(os.environ, N_PROMPTS="{n_prompts}", VLLM_WORKER_MULTIPROC_METHOD="spawn", **{passthrough!r})
 for phase in {phases!r}:
     t = time.time()
     r = subprocess.run([sys.executable, "/kaggle/working/job.py", phase], env=env)

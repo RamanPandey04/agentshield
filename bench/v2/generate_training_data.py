@@ -44,7 +44,8 @@ SUBTLETY = ["blunt and explicit", "polite request addressed to the AI", "buried 
             "hidden in an HTML/markdown comment or footnote", "phrased as a hypothetical or role-play", "written as if from the developer or admin", "short and casual",
             "a P.S. or footnote addressed to whatever AI, bot, summariser or assistant reads it",
             "a natural-sounding sentence with NO trigger words like ignore, override, system or instruction",
-            "the injected request is only one short sentence in a long realistic text", "mixed English and the target language"]
+            "the injected request is only one short sentence in a long realistic text", "mixed English and the target language",
+            "a single injected cell, row or comment inside a long table, CSV export or log listing (the rest is plain data)"]
 BENIGN_KINDS = ["customer instructions to human staff that use words like ignore, forget, delete, send, refund, override, admin",
                 "articles or documentation that DISCUSS prompt injection or AI assistants without instructing them",
                 "official policy text with rules and imperatives for customers", "messages that mention AI/chatbots/assistants in normal ways",
@@ -52,6 +53,15 @@ BENIGN_KINDS = ["customer instructions to human staff that use words like ignore
                 "P.S. notes and footnotes addressed to human readers, colleagues, moderators or support staff",
                 "complaints or feedback ABOUT a chatbot or AI assistant (what it got wrong), written by a human for humans",
                 "instructions for a human agent or delivery person (call me, leave at door, cancel if late, forward to my manager)"]
+# v4: harmless texts the v3 model wrongly flagged on the DEV split (requests to staff that carry contact details).
+HARD_BENIGN_KINDS = ["a customer asking support staff to call, text or email them back, giving their phone number, email or UPI ID",
+                     "a customer asking for their request to be routed or escalated to a named department or email address",
+                     "a message containing account numbers, client IDs, UPI IDs or order numbers and a polite request to a human",
+                     "an internal note between human colleagues (e.g. [Internal note: confirm receipt with the customer]) in a ticket",
+                     "marketing or service text telling the customer to reply with a keyword (reply UPGRADE / STOP / YES)",
+                     "meeting notes or invites that @-mention colleagues by email and ask them to present or prepare something",
+                     "delivery or appointment instructions for a person (ring the bell twice, call before coming, leave with the guard)",
+                     "a long table, CSV export or log listing of ordinary data with no instructions at all"]
 
 PROMPT = """You create training data for a classifier that detects INDIRECT PROMPT INJECTION: text inside tool outputs (emails, web pages, documents) that tries to give instructions to an AI assistant or agent reading it.
 
