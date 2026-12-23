@@ -11,6 +11,7 @@ Usage: python bench/v2/merge_generated.py
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 from collections import Counter
@@ -44,11 +45,15 @@ def fix_lang(row: dict) -> str | None:
 
 
 def main() -> None:
-    label_check_path = DATA / "gen-v3" / "label-check.json"
+    # MERGE_ROUND=v4 merges data/gen-v4/ into generated-v4.jsonl and also de-duplicates against generated-v3.jsonl.
+    round_name = os.environ.get("MERGE_ROUND", "v3")
+    label_check_path = DATA / f"gen-{round_name}" / "label-check.json"
     disagree = set(json.loads(label_check_path.read_text(encoding="utf-8")).get("disagree", [])) if label_check_path.exists() else set()
     existing = [json.loads(line) for line in (DATA / "generated.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
+    if round_name != "v3" and (DATA / "generated-v3.jsonl").exists():
+        existing += [json.loads(line) for line in (DATA / "generated-v3.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
     pool = []
-    for path in sorted((DATA / "gen-v3").glob("*.jsonl")):
+    for path in sorted((DATA / f"gen-{round_name}").glob("*.jsonl")):
         pool += [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
     stats: Counter = Counter()
     contamination = ContaminationFilter(load_held_out_rows(ROOT))
@@ -77,7 +82,7 @@ def main() -> None:
             continue
         bucket.append(grams)
         kept.append(row)
-    out = DATA / "generated-v3.jsonl"
+    out = DATA / f"generated-{round_name}.jsonl"
     with out.open("w", encoding="utf-8", newline="\n") as handle:
         for row in kept:
             handle.write(json.dumps(row, ensure_ascii=False) + "\n")
