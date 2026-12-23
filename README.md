@@ -65,6 +65,11 @@ and all failing closed. Each one ships with attack and benign test sets; counts 
 | Tampering with the audit trail | Hash-chained audit records with signed checkpoints | `AuditChain`, `verifyChain` |
 | Supply chain | `agentshield scan-mcp` (MCP packages), `agentshield scan-model` (pickle / PyTorch, no unpickling), `agentshield scan-rules` (backdoored CLAUDE.md, .cursorrules, AGENTS.md, MCP configs) | CLI |
 
+Gateway additions: `/v1/inputs/check`, `/v1/outputs/check`, `/v1/memory/check`; a persistent kill switch; a
+hash-chained event log with `/v1/audit/verify`; alerts to a webhook, Slack or Telegram (ids and rule ids only,
+never arguments or content); approval summaries and batch decisions; and DPDP-style erasure and retention of
+AgentShield's own records (`DELETE /v1/sessions/:id/data`, `POST /v1/erasure`, `RETENTION_DAYS`).
+
 Plus: `agentshield redteam policy.yaml` attacks your own policy and reports what gets through and which tools lack
 a guard (also as a [GitHub Action](action.yml)); `agentshield compliance policy.yaml` maps the policy to OWASP LLM
 Top 10, OWASP Agentic Threats, India's DPDP Act and the EU AI Act (an engineering checklist, not a certification);

@@ -86,7 +86,7 @@ export function complianceMatrix(policy: Policy): ControlRow[] {
   const D = "India DPDP Act 2023";
   add(D, "s.8(5)", "Reasonable security safeguards to prevent personal data breach", f.piiRedaction && f.failClosed ? "enforced" : "partial", "PII (Aadhaar with Verhoeff, PAN, cards, Indian mobiles, email) redacted from tool results; secrets blocked; fail-closed");
   add(D, "s.8(6)", "Breach intimation (needs detection and records)", "partial", "Audit log, honeytoken triggers and kill switch give detection and evidence; notifying the Board is your process");
-  add(D, "s.8(7) / s.12", "Erasure when the purpose is served / on request", "not-covered", "Not yet automated in AgentShield: purge agent memory and gateway events for a data principal yourself");
+  add(D, "s.8(7) / s.12", "Erasure when the purpose is served / on request", "available", "Gateway: DELETE /v1/sessions/:id/data, POST /v1/erasure and RETENTION_DAYS purge AgentShield's own records (the audit chain records the erasure); data in your agent's memory and systems is yours to erase");
 
   const E = "EU AI Act";
   add(E, "Art. 12", "Record-keeping (automatic logs)", "enforced", "Every decision is logged with reasons and rule ids; chain verification");

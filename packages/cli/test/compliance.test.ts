@@ -19,7 +19,7 @@ describe("compliance mapping", () => {
     expect(row("T11").status).toBe("enforced");
     expect(row("LLM07").status).toBe("available");
     expect(row("LLM09").status).toBe("not-covered");
-    expect(row("s.8(7) / s.12").status).toBe("not-covered");
+    expect(row("s.8(7) / s.12").status).toBe("available");
   });
   it("reflects missing settings honestly", () => {
     const rows = complianceMatrix(loadPolicy(base.replace("redact_pii_in_results: true", "redact_pii_in_results: false")));
