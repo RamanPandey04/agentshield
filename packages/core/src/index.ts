@@ -49,3 +49,10 @@ export type { PaymentGuardOptions, PaymentPayee, PaymentTransaction, PaymentGuar
 export { MessageGuard } from "./actionguards/message.js";
 export type { MessageGuardOptions, MessageAttachment, GuardedMessage } from "./actionguards/message.js";
 export type { GuardResult as ActionGuardResult } from "./actionguards/types.js";
+export { checkCommand } from "./guards/command.js";
+export type { CommandGuardOptions } from "./guards/command.js";
+export { checkUrl, checkResolvedAddress } from "./guards/url.js";
+export type { UrlGuardOptions } from "./guards/url.js";
+export { checkPackageInstall, createPublicRegistryLookup, extractPackageInstalls } from "./guards/packages.js";
+export type { PackageEcosystem, PackageGuardOptions, PackageInstall, PackageRegistryLookup, PackageSource } from "./guards/packages.js";
+export type { GuardResult } from "./guards/types.js";
