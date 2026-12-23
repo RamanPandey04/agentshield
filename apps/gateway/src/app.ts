@@ -2,11 +2,13 @@ import { bodyLimit } from "hono/body-limit";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { z } from "zod";
-import { redact, type Finding, type Policy, type Shield } from "@agentshield-raman/core";
+import { KillSwitch, redact, type Finding, type Policy, type Shield } from "@agentshield-raman/core";
 import { adminAuth, agentAuth, eitherAuth } from "./auth.js";
 import type { GatewayEnv } from "./http-types.js";
 import type { CounterStore } from "./stores.js";
-import type { GatewayStore, NewEvent } from "./store/types.js";
+import type { EventKind, GatewayStore, NewEvent } from "./store/types.js";
+import { verifyEventRows } from "./store/event-chain.js";
+import type { KillSwitchSelector } from "./store/types.js";
 
 const CALL_SCHEMA = z.object({
   sessionId: z.string().trim().min(1).max(256),
@@ -22,6 +24,36 @@ const RESULT_SCHEMA = z.object({
   trust: z.enum(["trusted", "untrusted"]),
 }).strict();
 
+const AGENT_TEXT_SCHEMA = z.object({
+  agentId: z.string().min(1).max(256),
+  sessionId: z.string().trim().min(1).max(256),
+  text: z.string().max(200_000),
+}).strict();
+
+const OUTPUT_SCHEMA = AGENT_TEXT_SCHEMA.extend({ format: z.enum(["markdown", "html", "text"]).optional() }).strict();
+
+const MEMORY_SCHEMA = AGENT_TEXT_SCHEMA.extend({
+  source: z.enum(["user", "agent", "tool", "document"]),
+  trust: z.enum(["trusted", "untrusted"]),
+  key: z.string().max(256).optional(),
+}).strict();
+
+const KILL_REASON = z.string().trim().min(1).max(500);
+const KILL_EXPIRY = z.iso.datetime().optional();
+const KILL_SWITCH_SCHEMA = z.discriminatedUnion("scope", [
+  z.object({ scope: z.literal("global"), reason: KILL_REASON, expiresAt: KILL_EXPIRY }).strict(),
+  z.object({ scope: z.literal("agent"), agentId: z.string().trim().min(1).max(256), reason: KILL_REASON, expiresAt: KILL_EXPIRY }).strict(),
+  z.object({ scope: z.literal("session"), sessionId: z.string().trim().min(1).max(256), reason: KILL_REASON, expiresAt: KILL_EXPIRY }).strict(),
+  z.object({ scope: z.literal("tool"), toolName: z.string().trim().min(1).max(256), reason: KILL_REASON, expiresAt: KILL_EXPIRY }).strict(),
+]);
+
+const KILL_SELECTOR_SCHEMA = z.discriminatedUnion("scope", [
+  z.object({ scope: z.literal("global") }).strict(),
+  z.object({ scope: z.literal("agent"), agentId: z.string().trim().min(1).max(256) }).strict(),
+  z.object({ scope: z.literal("session"), sessionId: z.string().trim().min(1).max(256) }).strict(),
+  z.object({ scope: z.literal("tool"), toolName: z.string().trim().min(1).max(256) }).strict(),
+]);
+
 const DECISION_SCHEMA = z.object({
   decision: z.enum(["approve", "reject"]),
   reviewer: z.string().trim().min(1).max(200),
@@ -36,6 +68,7 @@ interface CreateAppDeps {
   counters: CounterStore;
   agentKeys: ReadonlyMap<string, string>;
   adminKey: string;
+  killSwitch?: KillSwitch;
   now?: () => Date;
 }
 
@@ -101,7 +134,7 @@ async function saveEvent(store: GatewayStore, input: {
   agentId: string;
   sessionId: string;
   toolName: string;
-  kind: "tool_call" | "tool_result";
+  kind: EventKind;
   decision: "allow" | "redact" | "block" | "require_approval";
   score: number;
   reasons: string[];
@@ -296,6 +329,40 @@ export function createApp(deps: CreateAppDeps): Hono<GatewayEnv> {
     return context.json({ eventId, decision: verdict.decision, content: verdict.content ?? parsed.content, reasons: verdict.reasons, findings: safeFindings(verdict.findings), score: verdict.score, taintSession: verdict.taintSession });
   });
 
+  app.post("/v1/inputs/check", agentAuth(deps.agentKeys, deps.adminKey), async (context) => {
+    const parsed = await readJson(context, AGENT_TEXT_SCHEMA);
+    if (isResponse(parsed)) return parsed;
+    const agentId = context.get("agentId");
+    if (parsed.agentId !== agentId) return context.json(errorBody("AGENT_MISMATCH", "Body agentId must match the authenticated agent"), 403);
+    const startedAt = now().getTime();
+    const verdict = await deps.shield.checkUserInput(parsed);
+    const eventId = await saveEvent(deps.store, { agentId, sessionId: parsed.sessionId, toolName: "user_input", kind: "input", decision: verdict.decision, score: verdict.score, reasons: verdict.reasons, findings: verdict.findings, latencyMs: elapsed(startedAt, now) });
+    return context.json({ eventId, decision: verdict.decision, reasons: verdict.reasons, findings: safeFindings(verdict.findings), score: verdict.score });
+  });
+
+  app.post("/v1/outputs/check", agentAuth(deps.agentKeys, deps.adminKey), async (context) => {
+    const parsed = await readJson(context, OUTPUT_SCHEMA);
+    if (isResponse(parsed)) return parsed;
+    const agentId = context.get("agentId");
+    if (parsed.agentId !== agentId) return context.json(errorBody("AGENT_MISMATCH", "Body agentId must match the authenticated agent"), 403);
+    const startedAt = now().getTime();
+    const verdict = await deps.shield.checkModelOutput({ agentId, sessionId: parsed.sessionId, text: parsed.text, ...(parsed.format === undefined ? {} : { format: parsed.format }) });
+    const eventId = await saveEvent(deps.store, { agentId, sessionId: parsed.sessionId, toolName: "model_output", kind: "output", decision: verdict.decision, score: verdict.score, reasons: verdict.reasons, findings: verdict.findings, latencyMs: elapsed(startedAt, now) });
+    const content = verdict.content ?? (verdict.decision === "block" ? "" : parsed.text);
+    return context.json({ eventId, decision: verdict.decision, content, reasons: verdict.reasons, findings: safeFindings(verdict.findings), score: verdict.score });
+  });
+
+  app.post("/v1/memory/check", agentAuth(deps.agentKeys, deps.adminKey), async (context) => {
+    const parsed = await readJson(context, MEMORY_SCHEMA);
+    if (isResponse(parsed)) return parsed;
+    const agentId = context.get("agentId");
+    if (parsed.agentId !== agentId) return context.json(errorBody("AGENT_MISMATCH", "Body agentId must match the authenticated agent"), 403);
+    const startedAt = now().getTime();
+    const verdict = await deps.shield.checkMemoryWrite({ text: parsed.text, source: parsed.source, trust: parsed.trust, ...(parsed.key === undefined ? {} : { key: parsed.key }) });
+    const eventId = await saveEvent(deps.store, { agentId, sessionId: parsed.sessionId, toolName: "memory_write", kind: "memory", decision: verdict.decision, score: verdict.score, reasons: verdict.reasons, findings: verdict.findings, latencyMs: elapsed(startedAt, now) });
+    return context.json({ eventId, decision: verdict.decision, reasons: verdict.reasons, findings: safeFindings(verdict.findings), score: verdict.score });
+  });
+
   app.get("/v1/approvals/:id", eitherAuth(deps.agentKeys, deps.adminKey), async (context) => {
     const idResult = z.uuid().safeParse(context.req.param("id"));
     if (!idResult.success) return context.json(errorBody("VALIDATION_ERROR", "Approval id must be a UUID"), 400);
@@ -376,6 +443,50 @@ export function createApp(deps: CreateAppDeps): Hono<GatewayEnv> {
     const last = page[page.length - 1];
     const nextBefore = rows.length > limitResult.data && last !== undefined ? `${last.createdAt.toISOString()}|${last.id}` : null;
     return context.json({ events: page, nextBefore });
+  });
+
+  app.get("/v1/audit/verify", adminAuth(deps.agentKeys, deps.adminKey), async (context) => {
+    const rows = await deps.store.listAuditEvents();
+    return context.json(await verifyEventRows(rows));
+  });
+
+  app.get("/v1/kill-switches", adminAuth(deps.agentKeys, deps.adminKey), async (context) => {
+    const rows = await deps.store.listKillSwitches();
+    return context.json({ killSwitches: rows.map((row) => ({
+      scope: row.scope,
+      ...(row.agentId === undefined ? {} : { agentId: row.agentId }),
+      ...(row.sessionId === undefined ? {} : { sessionId: row.sessionId }),
+      ...(row.toolName === undefined ? {} : { toolName: row.toolName }),
+      reason: row.reason,
+      actor: row.actor,
+      expiresAt: row.expiresAt === undefined ? null : new Date(row.expiresAt).toISOString(),
+    })) });
+  });
+
+  app.post("/v1/kill-switches", adminAuth(deps.agentKeys, deps.adminKey), async (context) => {
+    if (deps.killSwitch === undefined) return context.json(errorBody("SERVICE_UNAVAILABLE", "Kill-switch service is not configured"), 503);
+    const parsed = await readJson(context, KILL_SWITCH_SCHEMA);
+    if (isResponse(parsed)) return parsed;
+    const { expiresAt, ...selection } = parsed;
+    const entry = {
+      ...selection,
+      actor: "admin",
+      ...(expiresAt === undefined ? {} : { expiresAt: new Date(expiresAt).getTime() }),
+    };
+    await deps.killSwitch.activate(entry);
+    return context.json({ killSwitch: {
+      ...entry,
+      expiresAt: entry.expiresAt === undefined ? null : new Date(entry.expiresAt).toISOString(),
+    } }, 201);
+  });
+
+  app.delete("/v1/kill-switches", adminAuth(deps.agentKeys, deps.adminKey), async (context) => {
+    if (deps.killSwitch === undefined) return context.json(errorBody("SERVICE_UNAVAILABLE", "Kill-switch service is not configured"), 503);
+    const parsed = await readJson(context, KILL_SELECTOR_SCHEMA);
+    if (isResponse(parsed)) return parsed;
+    const removed = await deps.killSwitch.deactivate(parsed as KillSwitchSelector);
+    if (!removed) return context.json(errorBody("NOT_FOUND", "Kill switch was not found"), 404);
+    return context.json({ deleted: true });
   });
 
   app.get("/v1/stats", adminAuth(deps.agentKeys, deps.adminKey), async (context) => {

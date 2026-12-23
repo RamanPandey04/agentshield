@@ -2,12 +2,13 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { serve } from "@hono/node-server";
 import { Redis } from "ioredis";
-import { loadPolicy, Shield } from "@agentshield-raman/core";
+import { KillSwitch, loadPolicy, Shield } from "@agentshield-raman/core";
 import { createApp } from "./app.js";
 import { loadConfig } from "./config.js";
 import { closeDb, createDb } from "./db/client.js";
 import { migrateDb } from "./db/migrate.js";
 import { PgStore } from "./store/pg.js";
+import { CachedKillSwitchStore } from "./store/cached-killswitch.js";
 import { MemoryCounterStore, MemoryTaintStoreWithTtl, RedisCounterStore, RedisTaintStore, type RedisLike } from "./stores.js";
 
 async function main(): Promise<void> {
@@ -38,7 +39,9 @@ async function main(): Promise<void> {
     taint = new MemoryTaintStoreWithTtl();
   }
 
-  const app = createApp({ shield: new Shield({ policy, taint }), policy, store: new PgStore(db), counters, agentKeys: config.agentKeys, adminKey: config.adminKey });
+  const store = new PgStore(db);
+  const killSwitch = new KillSwitch(new CachedKillSwitchStore(store));
+  const app = createApp({ shield: new Shield({ policy, taint, killSwitch }), policy, store, counters, agentKeys: config.agentKeys, adminKey: config.adminKey, killSwitch });
   const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
     process.stdout.write(`AgentShield gateway listening on http://localhost:${info.port}\n`);
   });

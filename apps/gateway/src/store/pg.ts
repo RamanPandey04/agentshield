@@ -1,31 +1,46 @@
+import type { KillSwitchContext, KillSwitchEntry } from "@agentshield-raman/core";
 import { and, asc, desc, eq, gt, gte, inArray, lt, or, sql } from "drizzle-orm";
 import type { GatewayDb } from "../db/client.js";
-import { approvals, events } from "../db/schema.js";
-import { statsWindowForMs, type ApprovalRow, type ApprovalStatus, type EventRow, type GatewayStore, type NewApproval, type NewEvent, type Stats } from "./types.js";
+import { approvals, eventChainHead, events, killSwitches } from "../db/schema.js";
+import { eventHashFields, hashEvent, EVENT_CHAIN_GENESIS } from "./event-chain.js";
+import { killSwitchId, killSwitchMatches } from "./kill-switch.js";
+import { statsWindowForMs, type ApprovalRow, type ApprovalStatus, type EventRow, type GatewayStore, type KillSwitchRow, type KillSwitchSelector, type NewApproval, type NewEvent, type Stats } from "./types.js";
 
 /** PostgreSQL and PGlite implementation of the gateway storage contract. */
 export class PgStore implements GatewayStore {
   constructor(private readonly db: GatewayDb) {}
 
   async saveEvent(event: NewEvent): Promise<string> {
-    const inserted = await this.db.insert(events).values({
-      ...(event.id === undefined ? {} : { id: event.id }),
-      ...(event.createdAt === undefined ? {} : { createdAt: event.createdAt }),
-      agentId: event.agentId,
-      sessionId: event.sessionId,
-      kind: event.kind,
-      toolName: event.toolName,
-      decision: event.decision,
-      score: event.score,
-      ruleIds: event.ruleIds,
-      reasons: event.reasons,
-      findings: event.findings,
-      latencyMs: event.latencyMs,
-      ...(event.approvalId === undefined ? {} : { approvalId: event.approvalId }),
-    }).returning();
-    const created = inserted[0];
-    if (created === undefined) throw new Error("Event insert did not return an id");
-    return created.id;
+    const id = (event.id ?? crypto.randomUUID()).toLowerCase();
+    const createdAt = event.createdAt ?? new Date();
+    await this.db.transaction(async (tx) => {
+      const [head] = await tx.select().from(eventChainHead).where(eq(eventChainHead.id, "events")).for("update");
+      if (head === undefined) throw new Error("Event chain head is missing");
+      const seq = head.seq + 1;
+      const prevHash = head.hash || EVENT_CHAIN_GENESIS;
+      const fields = eventHashFields({ ...event, id, createdAt }, seq);
+      const hash = await hashEvent(prevHash, fields);
+      await tx.insert(events).values({
+        id,
+        createdAt,
+        agentId: event.agentId,
+        sessionId: event.sessionId,
+        kind: event.kind,
+        toolName: event.toolName,
+        decision: event.decision,
+        score: Math.fround(event.score),
+        ruleIds: event.ruleIds,
+        reasons: event.reasons,
+        findings: event.findings,
+        latencyMs: Math.fround(event.latencyMs),
+        approvalId: event.approvalId?.toLowerCase() ?? null,
+        seq,
+        prevHash,
+        hash,
+      });
+      await tx.update(eventChainHead).set({ seq, hash }).where(eq(eventChainHead.id, "events"));
+    });
+    return id;
   }
 
   async createApproval(approval: NewApproval): Promise<void> {
@@ -80,6 +95,55 @@ export class PgStore implements GatewayStore {
       and(eq(events.createdAt, query.before.createdAt), gt(events.id, query.before.id)),
     );
     return base.where(predicate);
+  }
+
+  async listAuditEvents(): Promise<EventRow[]> {
+    return this.db.select().from(events).orderBy(asc(events.seq));
+  }
+
+  async listKillSwitches(): Promise<KillSwitchRow[]> {
+    const rows = await this.db.select().from(killSwitches).orderBy(asc(killSwitches.id));
+    return rows.map((row) => ({
+      scope: row.scope,
+      ...(row.agentId === null ? {} : { agentId: row.agentId }),
+      ...(row.sessionId === null ? {} : { sessionId: row.sessionId }),
+      ...(row.toolName === null ? {} : { toolName: row.toolName }),
+      reason: row.reason,
+      actor: row.actor,
+      ...(row.expiresAt === null ? {} : { expiresAt: row.expiresAt.getTime() }),
+      id: row.id,
+    }));
+  }
+
+  async findMatches(context: KillSwitchContext): Promise<readonly KillSwitchEntry[]> {
+    return (await this.listKillSwitches()).filter((entry) => killSwitchMatches(entry, context));
+  }
+
+  async set(entry: KillSwitchEntry): Promise<void> {
+    const id = killSwitchId(entry);
+    await this.db.insert(killSwitches).values({
+      id,
+      scope: entry.scope,
+      agentId: entry.agentId ?? null,
+      sessionId: entry.sessionId ?? null,
+      toolName: entry.toolName ?? null,
+      reason: entry.reason,
+      actor: entry.actor,
+      expiresAt: entry.expiresAt === undefined ? null : new Date(entry.expiresAt),
+    }).onConflictDoUpdate({ target: killSwitches.id, set: {
+      scope: entry.scope,
+      agentId: entry.agentId ?? null,
+      sessionId: entry.sessionId ?? null,
+      toolName: entry.toolName ?? null,
+      reason: entry.reason,
+      actor: entry.actor,
+      expiresAt: entry.expiresAt === undefined ? null : new Date(entry.expiresAt),
+    } });
+  }
+
+  async remove(entry: KillSwitchSelector): Promise<boolean> {
+    const deleted = await this.db.delete(killSwitches).where(eq(killSwitches.id, killSwitchId(entry))).returning();
+    return deleted.length > 0;
   }
 
   async stats(windowMs: number, now: Date): Promise<Stats> {
