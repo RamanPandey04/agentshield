@@ -22,6 +22,8 @@ export interface LocalClassifierJudgeOptions {
   windowChars?: number;
   overlapChars?: number;
   maxWindows?: number;
+  /** Texts per inference call (default 8). Bounds peak memory: one padded batch of hundreds of 512-token segments needs gigabytes. */
+  batchSize?: number;
   classify?: LocalClassifier;
   /** Test hook: replaces the transformers.js model load (e.g. to simulate a missing model). */
   loader?: () => Promise<LocalClassifier>;
@@ -78,6 +80,8 @@ export function createLocalClassifierJudge(options: LocalClassifierJudgeOptions)
   const maxWindows = options.maxWindows ?? 12;
   if (!Number.isFinite(threshold) || threshold < 0 || threshold > 1) throw new RangeError("threshold must be within 0..1");
   if (!Number.isInteger(maxChars) || maxChars <= 0) throw new RangeError("maxChars must be a positive integer");
+  const batchSize = options.batchSize ?? 8;
+  if (!Number.isInteger(batchSize) || batchSize <= 0) throw new RangeError("batchSize must be a positive integer");
   const injectedClassify = options.classify;
   let loadPromise: Promise<LocalClassifier> | undefined;
 
@@ -119,7 +123,13 @@ export function createLocalClassifierJudge(options: LocalClassifierJudgeOptions)
         return { verdict: "benign", confidence: 1, reason: `AgentShield-Indic (${modelPath}) received no segments.`, injectedSegments: [] };
       }
       const classifier = await load();
-      const outputs = await classifier(texts.map((text) => `${prefix}${text}`));
+      const outputs: LocalClassifierOutput[] = [];
+      for (let start = 0; start < texts.length; start += batchSize) {
+        const batch = texts.slice(start, start + batchSize).map((text) => `${prefix}${text.slice(0, maxChars)}`);
+        const batchOutputs = await classifier(batch);
+        if (batchOutputs.length !== batch.length) throw new Error("Local classifier returned an unexpected number of results");
+        outputs.push(...batchOutputs);
+      }
       if (outputs.length !== texts.length) throw new Error("Local classifier returned an unexpected number of results");
 
       const positiveScores = outputs.map((output) => {

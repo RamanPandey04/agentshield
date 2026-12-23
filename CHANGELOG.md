@@ -2,6 +2,12 @@
 
 ## Unreleased (on main, will ship as 0.3.1)
 
+### Fixed
+- The local judge (`createLocalClassifierJudge`) sent every segment of a tool output to the model as one padded
+  batch. A large output (hundreds of segments) took ~7.7 GB of RAM; found when it exhausted host memory during
+  the AgentDojo run. Segments are now classified in batches (`batchSize`, default 8): ~1.5 GB on the same input,
+  same verdicts.
+
 ### Security (from an independent review of 0.3.0)
 - An approved call skipped checks that apply *now*: a kill switch, decoys/canaries or argument guards activated
   after the approval were ignored. Approved calls are re-checked before the approval is consumed.

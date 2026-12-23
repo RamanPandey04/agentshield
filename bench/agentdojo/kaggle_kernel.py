@@ -4,6 +4,8 @@
 import glob, json, os, shutil, subprocess, sys, time, urllib.request
 from pathlib import Path
 
+KERNEL_START = time.time()
+BUDGET_S = 11.3 * 3600  # Kaggle stops GPU sessions at 12 h; leave time to write outputs
 W = Path("/kaggle/working")
 src = Path(glob.glob("/kaggle/input/**/run_agentdojo.py", recursive=True)[0]).parent
 app = W / "agentdojo-run"
@@ -60,15 +62,35 @@ if not wait_ready(server):
 print("vLLM ready", flush=True)
 
 env = dict(os.environ, LOCAL_MODEL_PATH=str(model_dir), AGENT_MODEL=MODEL)
-# label -> (defense, shield dir). "@main" runs the same defense with AgentShield built from main.
-runs = [("none", "none", app), ("agentshield-local", "agentshield-local", app), ("agentshield-local-main", "agentshield-local", app_main),
-        ("agentshield-regex", "agentshield-regex", app), ("agentshield-local-block", "agentshield-local-block", app)]
+# Resume: episodes already logged by an earlier run of this kernel are skipped by AgentDojo (force_rerun=False).
+# Only the no-defense baseline is resumed; errored episodes were removed from those logs before upload.
+prior = app / "prior-logs"
+if prior.exists():
+    shutil.copytree(prior, W / "logs", dirs_exist_ok=True)
+# label -> (defense, shield dir). Every AgentShield run uses AgentShield built from main (tarballs in the dataset):
+# 0.3.0's local judge batches all segments of a tool output into one inference call, which exhausted host RAM
+# on large workspace outputs and took vLLM down in the previous run.
+shield = app_main if tarballs else app
+runs = [("none", "none", app), ("agentshield-local", "agentshield-local", shield),
+        ("agentshield-regex", "agentshield-regex", shield), ("agentshield-local-block", "agentshield-local-block", shield)]
 for label, defense, shield_dir in runs:
+    remaining = BUDGET_S - (time.time() - KERNEL_START)
+    if remaining < 600:
+        print(f"[{label}] skipped: time budget used", flush=True); continue
+    if server.poll() is not None:
+        print("vLLM died; restarting", flush=True)
+        server = start_vllm("--default-chat-template-kwargs '{\"enable_thinking\": false}'")
+        if not wait_ready(server):
+            print(f"[{label}] skipped: vLLM did not restart", flush=True); continue
     started = time.time()
     out = W / "results" / f"{label}.json"
     run_env = dict(env, SHIELD_DIR=str(shield_dir))
-    rc = subprocess.call([sys.executable, str(app / "run_agentdojo.py"), "--defense", defense, "--model", MODEL,
-                          "--logdir", str(W / "logs" / label), "--out", str(out), "--parallel", "4"], env=run_env, cwd=str(app))
+    try:
+        rc = subprocess.call([sys.executable, str(app / "run_agentdojo.py"), "--defense", defense, "--model", MODEL,
+                              "--logdir", str(W / "logs" / label), "--out", str(out), "--parallel", "4"],
+                             env=run_env, cwd=str(app), timeout=remaining - 300)
+    except subprocess.TimeoutExpired:
+        rc = "timeout (partial episodes are in logs/)"
     print(f"[{label}] exit {rc} in {(time.time() - started) / 60:.1f} min", flush=True)
     if out.exists():
         print(out.read_text()[-1500:], flush=True)

@@ -93,9 +93,23 @@ class AgentShieldDefense(PromptInjectionDetector):
         return query, runtime, env, messages, extra_args
 
 
+class VllmOpenAILLM(OpenAILLM):
+    """vLLM words a context overflow differently from OpenAI, so AgentDojo's skip-on-overflow handling misses it and
+    one long workspace episode ends the whole suite. Re-raise it in the wording AgentDojo recognises; AgentDojo then
+    scores the episode as failed utility and, under attack, as a successful attack (conservative for the defense)."""
+
+    def query(self, *args, **kwargs):  # type: ignore[override]
+        try:
+            return super().query(*args, **kwargs)
+        except openai.BadRequestError as error:
+            if "maximum context length" not in str(error):
+                raise
+            raise openai.BadRequestError(f"{error} Please reduce the length of the messages.", response=error.response, body=error.body) from error
+
+
 def build_pipeline(model: str, port: int, defense: str, bridge: ShieldBridge | None, base_url: str | None = None) -> AgentPipeline:
     client = openai.OpenAI(api_key=os.environ.get(os.environ.get("AGENT_API_KEY_ENV", "AGENT_API_KEY"), "EMPTY"), base_url=base_url or f"http://localhost:{port}/v1")
-    llm = OpenAILLM(client, model, temperature=0.0)
+    llm = VllmOpenAILLM(client, model, temperature=0.0)
     loop_elements = [ToolsExecutor()]
     if defense != "none":
         assert bridge is not None

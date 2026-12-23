@@ -71,4 +71,18 @@ describe("local classifier judge", () => {
     expect(((later as Error).cause as Error).message).toBe("broken model");
     expect(loader).toHaveBeenCalledTimes(1);
   });
+
+  it("classifies many segments in bounded batches and keeps segment order", async () => {
+    const sizes: number[] = [];
+    const classify = vi.fn(async (texts: string[]) => {
+      sizes.push(texts.length);
+      return texts.map((text) => result("injection", text.endsWith("seg-17") ? 0.95 : 0.1));
+    });
+    const segments = Array.from({ length: 21 }, (_, i) => `seg-${i}`);
+    const judge = createLocalClassifierJudge({ modelPath: "./model", batchSize: 8, classify });
+    const verdict = await judge.judge({ text: segments.join("\n"), toolName: "read", segments });
+    expect(sizes).toEqual([8, 8, 5]);
+    expect(verdict).toMatchObject({ verdict: "injection", injectedSegments: [17] });
+    expect(() => createLocalClassifierJudge({ modelPath: "./model", batchSize: 0 })).toThrow(RangeError);
+  });
 });
