@@ -1,4 +1,6 @@
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -6,9 +8,9 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { ListToolsRequestSchema, type Tool } from "@modelcontextprotocol/sdk/types.js";
 import { describe, expect, it } from "vitest";
-import { loadPolicy } from "@agentshield-raman/core";
+import { loadPolicy, pinManifest } from "@agentshield-raman/core";
 import { lintPolicy, runCli } from "../src/cli.js";
-import { classifyToolRisk, discoverPolicy, generatePolicy, parseCommandLine } from "../src/init.js";
+import { classifyToolRisk, discoverPolicy, generatePolicy, parseCommandLine, writeManifestPinFile } from "../src/init.js";
 
 const testDirectory = dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = resolve(testDirectory, "../../..");
@@ -139,8 +141,24 @@ describe("policy generation", () => {
         };
       });
       expect(loadPolicy(generated.yaml).agents["in-memory-agent"]?.tools.send_email?.approval).toBe("required");
+      expect(generated.manifestScan.allowedCount).toBe(2);
+      expect(generated.manifestPin.tools.lookup_item).toMatch(/^[a-f0-9]{64}$/u);
     } finally {
       await server.close();
+    }
+  });
+
+  it("writes a manifest pin using the init overwrite rule", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "agentshield-init-pin-"));
+    const path = join(directory, "policy.yaml.manifest.json");
+    const pin = pinManifest([{ name: "read_file", description: "Read a file" }], "filesystem", () => new Date("2026-01-02T03:04:05.000Z"));
+    try {
+      await writeManifestPinFile(path, pin, false);
+      expect(JSON.parse(await readFile(path, "utf8"))).toEqual(pin);
+      await expect(writeManifestPinFile(path, pin, false)).rejects.toThrow(/pass --force/u);
+      await writeManifestPinFile(path, { ...pin, createdAt: "2026-01-03T00:00:00.000Z" }, true);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
     }
   });
 });

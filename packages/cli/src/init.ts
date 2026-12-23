@@ -1,8 +1,10 @@
+import { access, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { stringify } from "yaml";
-import { loadPolicy } from "@agentshield-raman/core";
+import { loadPolicy, pinManifest, scanToolDefinitions, type ManifestPin, type ManifestScan } from "@agentshield-raman/core";
 
 export interface ParsedCommandLine {
   command: string;
@@ -125,6 +127,12 @@ export interface GeneratedPolicy {
   highRiskCount: number;
 }
 
+/** Policy discovery output with the manifest scan and pin generated from tools/list. */
+export interface GeneratedDiscovery extends GeneratedPolicy {
+  manifestScan: ManifestScan;
+  manifestPin: ManifestPin;
+}
+
 function primitiveType(value: unknown): "string" | "number" | "boolean" | undefined {
   if (value === "string" || value === "number" || value === "boolean") return value;
   if (value === "integer") return "number";
@@ -229,7 +237,7 @@ export async function discoverPolicy(
   agentId: string,
   connectorFactory: ToolConnectorFactory = stdioToolConnector,
   timeoutMs = 20_000,
-): Promise<GeneratedPolicy> {
+): Promise<GeneratedDiscovery> {
   const parsed = parseCommandLine(commandLine);
   const connector = await connectorFactory(parsed.command, parsed.args);
   try {
@@ -242,8 +250,25 @@ export async function discoverPolicy(
     ]).finally(() => {
       if (timer !== undefined) clearTimeout(timer);
     });
-    return generatePolicy(tools, agentId);
+    const manifestScan = scanToolDefinitions(tools, { server: parsed.command });
+    const manifestPin = pinManifest(tools, parsed.command);
+    const generated = generatePolicy(tools, agentId);
+    return { ...generated, manifestScan, manifestPin };
   } finally {
     await connector.close();
   }
+}
+
+/** Write a generated manifest pin while honoring the init command's overwrite setting. */
+export async function writeManifestPinFile(path: string, pin: ManifestPin, force: boolean): Promise<void> {
+  if (!force) {
+    try {
+      await access(path, constants.F_OK);
+      throw new Error(`Refusing to overwrite ${path}; pass --force to replace it`);
+    } catch (error: unknown) {
+      if (error instanceof Error && error.message.startsWith("Refusing to overwrite")) throw error;
+      if (typeof error === "object" && error !== null && "code" in error && error.code !== "ENOENT") throw error;
+    }
+  }
+  await writeFile(path, `${JSON.stringify(pin, null, 2)}\n`, "utf8");
 }

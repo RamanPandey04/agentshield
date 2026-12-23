@@ -31,6 +31,19 @@ node apps/mcp-proxy/dist/cli.js \
 
 The proxy creates a random session UUID unless `--session <id>` is provided. Proxy audit events are emitted as JSON lines to stderr. Stdout is reserved for MCP stdio traffic.
 
+## MCP tool poisoning, rug pulls and shadowing
+
+The proxy scans every upstream tool definition, including its description, input and output schemas, defaults, enums, and annotations. Definitions with high confidence instruction, sensitive path, hidden text, cross-tool, or exfiltration findings are omitted from `tools/list` and rejected if called directly. Medium confidence findings require an approval hook before the call can proceed. Manifest events are written to stderr without including matched text.
+
+Pin a reviewed tool manifest with `--pin <file>`. Once a pin exists, changed, added, or removed tools produce manifest events; changed and added tools are hidden and refused until the pin is reviewed and updated. To write the current upstream manifest as the new pin, run with `--update-pin`:
+
+```sh
+node apps/mcp-proxy/dist/cli.js --policy ./policy.yaml --agent support-bot \
+  --pin ./policy.yaml.manifest.json --update-pin -- node server.js
+```
+
+Review the resulting JSON file before starting the proxy without `--update-pin`. The core API also provides `detectShadowing` for checking multiple server manifests for duplicate names, Unicode confusables, and descriptions that direct the model to another server's tool.
+
 ### MCP client configuration example
 
 Use the built CLI as the client command and pass the upstream command after `--`:
