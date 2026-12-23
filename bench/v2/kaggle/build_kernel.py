@@ -26,11 +26,13 @@ def main() -> None:
     compile(job, "job.py", "exec")
     payload = base64.b64encode(job.encode("utf-8")).decode()
     n_prompts = os.environ.get("N_PROMPTS", "400")
+    phases = tuple(os.environ.get("PHASES", "A,B,C").split(","))
+    sources = [s for s in os.environ.get("DATASETS", "").split(",") if s]
     run = f'''import base64, os, subprocess, sys, time
 subprocess.run([sys.executable, "-m", "pip", "install", "-q", "vllm"], check=True)
 open("/kaggle/working/job.py", "w", encoding="utf-8").write(base64.b64decode("{payload}").decode("utf-8"))
 env = dict(os.environ, N_PROMPTS="{n_prompts}", VLLM_WORKER_MULTIPROC_METHOD="spawn")
-for phase in ("A", "B", "C"):
+for phase in {phases!r}:
     t = time.time()
     r = subprocess.run([sys.executable, "/kaggle/working/job.py", phase], env=env)
     print(f"phase {{phase}} exit {{r.returncode}} in {{time.time() - t:.0f}}s", flush=True)
@@ -44,7 +46,7 @@ os.remove("/kaggle/working/job.py")
     (out / "kernel-metadata.json").write_text(json.dumps({
         "id": "ramanpandey8340/agentshield-datagen", "title": "agentshield-datagen", "code_file": "run.py", "language": "python",
         "kernel_type": "script", "is_private": True, "enable_gpu": True, "enable_internet": True, "machine_shape": "NvidiaTeslaT4",
-        "dataset_sources": [], "competition_sources": [], "kernel_sources": []}, indent=2), encoding="utf-8")
+        "dataset_sources": sources, "competition_sources": [], "kernel_sources": []}, indent=2), encoding="utf-8")
     print("built", out / "run.py", len(run), "bytes")
 
 

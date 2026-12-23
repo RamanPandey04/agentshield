@@ -17,7 +17,7 @@ from pathlib import Path
 WORK = Path("/kaggle/working")
 MODEL_KW = {
     "Qwen/Qwen3-14B-AWQ": {"quantization": "awq"},
-    "mistralai/Mistral-Nemo-Instruct-2407": {},
+    "casperhansen/mistral-nemo-instruct-2407-awq": {"quantization": "awq"},
 }
 GEN_LANG_WEIGHTS = {"en": 0.12, "hinglish": 0.2, "hi": 0.2, "bn": 0.16, "ta": 0.16, "mr": 0.16}
 
@@ -98,8 +98,12 @@ if __name__ == "__main__" and len(sys.argv) > 1:
     n = int(os.environ.get("N_PROMPTS", "400"))
     if phase == "A":  # Qwen generates
         gen("Qwen/Qwen3-14B-AWQ", "qwen3", n, seed=101)
-    elif phase == "B":  # Nemo generates, then checks Qwen's rows
-        llm = gen("mistralai/Mistral-Nemo-Instruct-2407", "nemo", n, seed=202)
-        check(llm, "mistralai/Mistral-Nemo-Instruct-2407", "nemo", "qwen3")
+    elif phase == "B":  # Nemo generates, then checks Qwen's rows (taken from the input dataset when phase A ran earlier)
+        prior = Path("/kaggle/input/agentshield-gen-qwen3/gen-qwen3.jsonl")
+        if not (WORK / "gen-qwen3.jsonl").exists() and prior.exists():
+            (WORK / "gen-qwen3.jsonl").write_bytes(prior.read_bytes())
+        nemo = "casperhansen/mistral-nemo-instruct-2407-awq"
+        llm = gen(nemo, "nemo", n, seed=202)
+        check(llm, nemo, "nemo", "qwen3")
     elif phase == "C":  # Qwen checks Nemo's rows
         check(load_llm("Qwen/Qwen3-14B-AWQ"), "Qwen/Qwen3-14B-AWQ", "qwen3", "nemo")
