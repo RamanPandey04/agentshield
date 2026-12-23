@@ -11,6 +11,12 @@ agentshield init --template coding-agent --out policy.yaml
 agentshield check policy.yaml
 agentshield scan result.txt --policy policy.yaml --trust untrusted
 cat result.txt | agentshield scan - --json
+agentshield redteam policy.yaml [--agent id] [--fail-under 100] [--allow-gaps]   # attack your policy
+agentshield compliance policy.yaml [--out report.md]                             # OWASP / DPDP / EU AI Act mapping
+agentshield scan-rules [dir]                                                     # backdoored agent rules files
+agentshield scan-mcp <package-dir>                                               # MCP server package, before install
+agentshield scan-model model.pt                                                  # pickle / PyTorch payloads
+agentshield hook claude-code [--print-settings]                                  # Claude Code PreToolUse/PostToolUse hook
 ```
 
 `init --mcp` tokenises the command line without a shell, starts the MCP server over stdio, requests

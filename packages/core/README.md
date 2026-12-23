@@ -10,7 +10,14 @@
 - `detectors/encoding` decodes printable base64 or hex and checks for hidden instructions.
 - `redact/pii` validates and replaces personal identifiers and credential patterns.
 - `taint` provides an in-memory session taint store.
-- `shield` applies these checks to tool calls and results, with an optional judge callback.
+- `shield` applies these checks to tool calls and results, with an optional judge callback, plus
+  `checkUserInput`, `checkModelOutput` and `checkMemoryWrite`.
+- v0.3 guards: `guards/` (shell commands, URLs/SSRF, package installs), `actionguards/` (SQL, paths, payments,
+  messages), `dataguards/` (answer exfiltration, memory/RAG poisoning, signed agent messages, hidden document text,
+  loops), `inputguards/` (jailbreaks, context flooding, rules files), `integrity/` (canaries, honeytokens, kill
+  switch, audit chain), `agentguards/` (browser actions, anomaly baseline, credential broker), `mcp/` (tool
+  poisoning, pinning, shadowing), `supplychain/` (pickle/PyTorch scanning) and `guardTool()` for any framework.
+  Per-tool argument guards and per-agent loop limits are declared in the policy (`guards:`, `loop:`).
 
 ```ts
 import { loadPolicy, Shield } from "@agentshield-raman/core";

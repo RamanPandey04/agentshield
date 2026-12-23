@@ -1,7 +1,8 @@
 # AgentShield Quickstart
 
 Pick the integration that matches your setup. Each path is designed to get a basic policy check running in
-about five minutes. Once published, use the scoped npm packages, or build this checkout with:
+about five minutes. The packages are on npm (`@agentshield-raman/core`, `cli`, `mcp`, `judges`) and PyPI
+(`agentshield-raman`); to work from this checkout instead, build with:
 
 ```sh
 pnpm --filter @agentshield-raman/cli build
@@ -81,6 +82,12 @@ for (const { toolName, args } of calls) {
 }
 ```
 
+Shorter: wrap each tool once with `guardTool(shield, { agentId, sessionId, toolName }, execute)`; it throws
+`AgentShieldBlockedError` instead of running a blocked call and returns the scanned result in its original shape
+(works as the `execute` of a Vercel AI SDK `tool()`, an OpenAI Agents JS tool or a LangChain.js tool). Also call
+`shield.checkUserInput` on the user's message, `shield.checkModelOutput` on the final answer (strips exfiltrating
+images and links) and `shield.checkMemoryWrite` before saving anything to long-term memory.
+
 Your agent loop owns the tool execution and conversation array. Handle `require_approval` by sending the
 call to your approval flow; do not execute it until approved. `Shield` uses local regex and heuristic checks and
 does not make network calls unless you supply an optional judge.
@@ -135,3 +142,62 @@ print(scan.json())
 
 The gateway verifies the bearer token against the configured agent and enforces budgets and audit logging. To
 use another agent, add its policy entry and matching `agentId:key` to `AGENTSHIELD_AGENT_KEYS`.
+
+## D. Guard tool arguments (shell, URLs, SQL, files, payments, email)
+
+Declare guards per tool in the policy; `checkToolCall` runs them automatically:
+
+```yaml
+agents:
+  coder:
+    loop: { repeat_threshold: 5 }          # stop identical-call loops
+    tools:
+      run_shell:
+        allow: true
+        risk: high
+        guards:
+          - { type: command, arg: command, workspace_root: "." }   # curl | sh, rm -rf ~, key exfiltration
+          - { type: package, arg: command }                         # typosquats, unknown indexes
+      fetch:
+        allow: true
+        risk: medium
+        guards: [{ type: url, arg: url }]                           # SSRF, cloud metadata, private IPs
+```
+
+Other guard types: `sql`, `path`, `payment` (UPI/IFSC, payee changes) and `message` (recipients, look-alike
+domains). See [tool-argument-guards.md](tool-argument-guards.md) and [action-guards.md](action-guards.md).
+
+## E. Claude Code
+
+```sh
+npx -y @agentshield-raman/cli hook claude-code --print-settings
+```
+
+Merge the printed `hooks` block into `.claude/settings.json`. Every Bash command, file edit and WebFetch is checked
+before it runs. Details: [INTEGRATIONS.md](INTEGRATIONS.md#claude-code-hooks).
+
+## F. Python agents
+
+```sh
+pip install agentshield-raman
+```
+
+```python
+from agentshield import Shield, guarded_tool
+shield = Shield("http://localhost:8787", os.environ["AGENTSHIELD_AGENT_KEY"])
+
+@guarded_tool(shield, session_id="user-42")
+def run_shell(command: str) -> str: ...
+```
+
+The Python client talks to the gateway (section C). LangChain/LangGraph: `from agentshield.langchain import shield_tools`.
+
+## G. Test your policy before you ship
+
+```sh
+npx -y @agentshield-raman/cli redteam policy.yaml      # attacks every tool; exits 1 on a miss or a missing guard
+npx -y @agentshield-raman/cli compliance policy.yaml   # OWASP LLM / Agentic, DPDP Act, EU AI Act mapping
+npx -y @agentshield-raman/cli scan-rules .             # backdoored CLAUDE.md / AGENTS.md / .cursorrules
+```
+
+In CI, use the GitHub Action: `uses: RamanPandey04/agentshield@main` with `policy: policy.yaml`.
