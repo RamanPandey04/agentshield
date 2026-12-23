@@ -48,4 +48,4 @@ export { PaymentGuard, MemoryPaymentGuardStore } from "./actionguards/payment.js
 export type { PaymentGuardOptions, PaymentPayee, PaymentTransaction, PaymentGuardStore, PaymentRecord } from "./actionguards/payment.js";
 export { MessageGuard } from "./actionguards/message.js";
 export type { MessageGuardOptions, MessageAttachment, GuardedMessage } from "./actionguards/message.js";
-export type { GuardResult } from "./actionguards/types.js";
+export type { GuardResult as ActionGuardResult } from "./actionguards/types.js";
