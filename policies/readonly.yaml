@@ -24,6 +24,7 @@ agents:
         risk: low
         args:
           path: { type: string, max_length: 2000, path_prefix: "./" }
+        guards: [{ type: path, arg: path, op: read, roots: ["."] }]
     after_untrusted_content:
       mode: block
       tools: []

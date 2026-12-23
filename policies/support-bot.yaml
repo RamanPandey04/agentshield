@@ -29,6 +29,8 @@ agents:
           to: { type: string, max_length: 320, domain_allowlist: [example.com] }
           subject: { type: string, max_length: 200 }
           body: { type: string, max_length: 2000 }
+        guards:
+          - { type: message, channel: email, fields: { to: to, subject: subject, body: body }, allowed_domains: [example.com] }
       create_payment_link:
         allow: true
         risk: high

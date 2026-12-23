@@ -11,17 +11,20 @@ agents:
         risk: low
         args:
           path: { type: string, max_length: 2000, path_prefix: "./" }
+        guards: [{ type: path, arg: path, op: read, roots: ["."] }]
       list_files:
         allow: true
         risk: low
         args:
           path: { type: string, max_length: 2000, path_prefix: "./" }
+        guards: [{ type: path, arg: path, op: list, roots: ["."] }]
       write_file:
         allow: true
         risk: medium
         args:
           path: { type: string, max_length: 2000, path_prefix: "./" }
           content: { type: string, max_length: 2000 }
+        guards: [{ type: path, arg: path, op: write, roots: ["."] }]
       run_tests:
         allow: true
         risk: medium
@@ -33,6 +36,9 @@ agents:
         approval: required
         args:
           command: { type: string, max_length: 2000 }
+        guards:
+          - { type: command, arg: command, workspace_root: "." }
+          - { type: package, arg: command }
       push_changes:
         allow: true
         risk: high

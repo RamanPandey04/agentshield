@@ -16,6 +16,7 @@ agents:
         risk: low
         args:
           url: { type: string, max_length: 2000, domain_allowlist: [example.com] }
+        guards: [{ type: url, arg: url }]
       submit_form:
         allow: true
         risk: high
@@ -23,6 +24,7 @@ agents:
         args:
           url: { type: string, max_length: 2000, domain_allowlist: [example.com] }
           form_data: { type: string, max_length: 2000 }
+        guards: [{ type: url, arg: url }]
       purchase_item:
         allow: true
         risk: high

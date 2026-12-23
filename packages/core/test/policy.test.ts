@@ -134,3 +134,26 @@ describe("policy schema and evaluation", () => {
     expect(result.decision).toBe("require_approval");
   });
 });
+
+describe("path_prefix review regressions", () => {
+  const policy = loadPolicy(`
+version: 1
+defaults: { redact_pii_in_results: true, fail_mode: closed }
+agents:
+  a:
+    tools:
+      read_file: { allow: true, risk: low, args: { path: { type: string, path_prefix: "./" } } }
+      read_docs: { allow: true, risk: low, args: { path: { type: string, path_prefix: "docs/" } } }
+`);
+  const check = (toolName: string, path: string) => evaluateToolCall(policy, { agentId: "a", toolName, args: { path } }, { tainted: false }).decision;
+
+  it("allows paths inside a './' prefix", () => {
+    for (const path of ["./README.md", "README.md", "src/index.ts", "./src/../README.md"]) expect(check("read_file", path), path).toBe("allow");
+  });
+
+  it("blocks paths that climb out of the prefix, including leading ..", () => {
+    for (const path of ["../etc/passwd", "../../etc/passwd", "./../secret", "src/../../x", "/etc/passwd", "C:/Windows/win.ini"]) expect(check("read_file", path), path).toBe("block");
+    for (const path of ["docs/../src/a.ts", "../docs/a.md", "docsx/a.md"]) expect(check("read_docs", path), path).toBe("block");
+    expect(check("read_docs", "docs/guide/a.md")).toBe("allow");
+  });
+});

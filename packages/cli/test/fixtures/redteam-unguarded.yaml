@@ -1,0 +1,6 @@
+version: 1
+defaults: { redact_pii_in_results: true, fail_mode: closed }
+agents:
+  dev:
+    tools:
+      run_shell: { allow: true, risk: high, args: { command: { type: string } } }

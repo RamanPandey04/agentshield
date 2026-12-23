@@ -1,0 +1,46 @@
+name: AgentShield
+description: Red-team your AI agent's AgentShield policy and scan agent rules files (CLAUDE.md, .cursorrules, AGENTS.md, MCP configs) for backdoors.
+author: Raman Pandey
+branding: { icon: shield, color: green }
+inputs:
+  policy:
+    description: Path to the AgentShield policy YAML to red-team. Leave empty to skip.
+    required: false
+    default: ""
+  fail-under:
+    description: Minimum percentage of built-in attacks the policy must stop.
+    required: false
+    default: "100"
+  allow-gaps:
+    description: "Set to 'true' to pass even when a shell/URL/SQL/file/payment/message tool has no matching guard."
+    required: false
+    default: "false"
+  scan-rules:
+    description: "Set to 'false' to skip the rules-file backdoor scan of the repository."
+    required: false
+    default: "true"
+  version:
+    description: "@agentshield-raman/cli version to run."
+    required: false
+    default: "latest"
+runs:
+  using: composite
+  steps:
+    - name: Red-team the policy
+      if: ${{ inputs.policy != '' }}
+      shell: bash
+      env:
+        POLICY: ${{ inputs.policy }}
+        FAIL_UNDER: ${{ inputs.fail-under }}
+        ALLOW_GAPS: ${{ inputs.allow-gaps }}
+        CLI_VERSION: ${{ inputs.version }}
+      run: |
+        args=(redteam "$POLICY" --fail-under "$FAIL_UNDER")
+        if [ "$ALLOW_GAPS" = "true" ]; then args+=(--allow-gaps); fi
+        npx --yes "@agentshield-raman/cli@${CLI_VERSION}" "${args[@]}"
+    - name: Scan agent rules files for backdoors
+      if: ${{ inputs.scan-rules != 'false' }}
+      shell: bash
+      env:
+        CLI_VERSION: ${{ inputs.version }}
+      run: npx --yes "@agentshield-raman/cli@${CLI_VERSION}" scan-rules "$GITHUB_WORKSPACE"

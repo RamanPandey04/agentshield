@@ -18,7 +18,9 @@ function normalizedPath(value: string): string {
   for (const part of slash.split("/")) {
     if (part === "" || part === ".") continue;
     if (part === "..") {
-      if (parts.length > 0) parts.pop();
+      // Keep a leading ".." on relative paths: "../etc/passwd" must stay outside ".", not collapse to "etc/passwd".
+      if (parts.length > 0 && parts[parts.length - 1] !== "..") parts.pop();
+      else if (!absolute) parts.push("..");
     } else {
       parts.push(part);
     }
@@ -70,7 +72,11 @@ function violates(value: unknown, constraint: NonNullable<NonNullable<Policy["ag
     if (constraint.path_prefix !== undefined) {
       const actual = normalizedPath(value);
       const prefix = normalizedPath(constraint.path_prefix).replace(/\/$/u, "");
-      if (actual !== prefix && !actual.startsWith(`${prefix}/`)) return "path is outside the allowed prefix";
+      const escapes = actual === ".." || actual.startsWith("../");
+      const inside = prefix === "."
+        ? !escapes && !actual.startsWith("/") && !/^[A-Za-z]:/u.test(actual)
+        : actual === prefix || actual.startsWith(`${prefix}/`);
+      if (!inside) return "path is outside the allowed prefix";
     }
   }
   if (constraint.enum !== undefined && !constraint.enum.some((candidate) => candidate === value)) return "is not an allowed value";

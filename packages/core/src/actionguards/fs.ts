@@ -32,6 +32,8 @@ function hasTraversal(raw: string): boolean {
 function segments(value: string): string[] { return value.replace(/\\/gu, "/").split("/").filter(Boolean); }
 
 function windowsUnsafeComponent(component: string): string | undefined {
+  // "." and ".." are directory references, not names with a trailing dot (traversal is checked separately).
+  if (component === "." || component === "..") return undefined;
   const plain = component.replace(/[. ]+$/u, "");
   if (plain !== component) return "FS_TRAILING_DOT_SPACE";
   if (/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(component)) return "FS_WINDOWS_RESERVED_NAME";

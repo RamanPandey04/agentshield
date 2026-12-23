@@ -47,3 +47,12 @@ describe("filesystem action guard", () => {
     expect(checkPath("D:\\outside\\tool.exe", { op: "execute", roots: [winRoot], platform: "win32" }).findings.some((f) => f.ruleId === "FS_EXECUTE_OUTSIDE_ROOT")).toBe(true);
   });
 });
+
+describe("path guard review regressions", () => {
+  it("treats ./ and . path segments as ordinary, and still catches real trailing-dot names and traversal", () => {
+    expect(checkPath("./README.md", { op: "read", roots: ["."] }).decision).toBe("allow");
+    expect(checkPath("./src/a.ts", { op: "read", roots: ["./"] }).decision).toBe("allow");
+    expect(checkPath("./src/../../etc/passwd", { op: "read", roots: ["."] }).decision).toBe("block");
+    expect(checkPath("C:\\work\\app\\secret.txt.", { op: "read", roots: ["C:\\work\\app"], platform: "win32" }).decision).not.toBe("allow");
+  });
+});

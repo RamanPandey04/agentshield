@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { Shield, loadPolicy, type Policy, type Verdict } from "@agentshield-raman/core";
 import { discoverPolicy } from "./init.js";
 import { scanRulesDirectory } from "./scanRules.js";
+import { formatRedteam, redteamPolicy } from "./redteam.js";
 
 const VERSION = "0.2.0";
 const TEMPLATE_NAMES = ["support-bot", "coding-agent", "browser-agent", "readonly"] as const;
@@ -20,6 +21,7 @@ Usage:
   agentshield check <policy.yaml>
   agentshield scan [file|-] [--policy policy.yaml] [--trust untrusted|trusted] [--json]
   agentshield scan-rules [dir]
+  agentshield redteam <policy.yaml> [--agent <id>] [--json] [--fail-under <percent>] [--allow-gaps]
   agentshield --help
   agentshield --version
 
@@ -212,6 +214,37 @@ async function scanCommand(args: string[], io: CliIO): Promise<number> {
   return result.decision === "block" ? 2 : 0;
 }
 
+async function redteamCommand(args: string[], io: CliIO): Promise<number> {
+  let policyPath: string | undefined;
+  let agentId: string | undefined;
+  let json = false;
+  let failUnder = 100;
+  let allowGaps = false;
+  for (let index = 0; index < args.length; index += 1) {
+    const option = args[index];
+    if (option === undefined) continue;
+    if (option === "--agent") agentId = valueAfter(args, index++, option);
+    else if (option === "--json") json = true;
+    else if (option === "--allow-gaps") allowGaps = true;
+    else if (option === "--fail-under") {
+      failUnder = Number(valueAfter(args, index++, option));
+      if (!Number.isFinite(failUnder) || failUnder < 0 || failUnder > 100) throw new Error("--fail-under must be a percentage between 0 and 100");
+    } else if (option.startsWith("--")) throw new Error(`Unknown redteam option: ${option}`);
+    else if (policyPath === undefined) policyPath = option;
+    else throw new Error("redteam accepts only one policy file");
+  }
+  if (policyPath === undefined) throw new Error("Usage: agentshield redteam <policy.yaml> [--agent <id>] [--json] [--fail-under <percent>] [--allow-gaps]");
+  const policy = loadPolicy(await readFile(policyPath, "utf8"));
+  const agents = agentId === undefined ? Object.keys(policy.agents) : [agentId];
+  const reports = [];
+  for (const id of agents) reports.push(await redteamPolicy(policy, id));
+  if (json) io.stdout(`${JSON.stringify(reports, null, 2)}\n`);
+  else for (const report of reports) io.stdout(formatRedteam(report));
+  // CI gate: exit 1 when any agent stops fewer attacks than --fail-under percent, or (unless --allow-gaps) when a
+  // tool that looks like a shell/URL/SQL/file/payment/message tool has no matching guard.
+  return reports.some((report) => report.attackStopRate * 100 < failUnder || (!allowGaps && report.gaps.length > 0)) ? 1 : 0;
+}
+
 async function scanRulesCommand(args: string[], io: CliIO): Promise<number> {
   if (args.length > 1) throw new Error("Usage: agentshield scan-rules [dir]");
   const directory = args[0] ?? process.cwd();
@@ -242,6 +275,7 @@ export async function runCli(args: string[], io: CliIO = processIO): Promise<num
   }
   if (command === "scan") return scanCommand(rest, io);
   if (command === "scan-rules") return scanRulesCommand(rest, io);
+  if (command === "redteam") return redteamCommand(rest, io);
   throw new Error(`Unknown command: ${command}\nRun agentshield --help for usage.`);
 }
 
