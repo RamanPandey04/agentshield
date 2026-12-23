@@ -55,4 +55,4 @@ export { checkUrl, checkResolvedAddress } from "./guards/url.js";
 export type { UrlGuardOptions } from "./guards/url.js";
 export { checkPackageInstall, createPublicRegistryLookup, extractPackageInstalls } from "./guards/packages.js";
 export type { PackageEcosystem, PackageGuardOptions, PackageInstall, PackageRegistryLookup, PackageSource } from "./guards/packages.js";
-export type { GuardResult } from "./guards/types.js";
+export type { GuardResult as ToolGuardResult } from "./guards/types.js";
