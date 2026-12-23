@@ -1,10 +1,11 @@
 import { afterEach, beforeEach } from "vitest";
-import { loadPolicy, Shield } from "@agentshield-raman/core";
+import { KillSwitch, loadPolicy, Shield } from "@agentshield-raman/core";
 import { createApp } from "../src/app.js";
 import type { GatewayDb } from "../src/db/client.js";
 import { closeDb, createDb } from "../src/db/client.js";
 import { migrateDb } from "../src/db/migrate.js";
 import { PgStore } from "../src/store/pg.js";
+import { CachedKillSwitchStore } from "../src/store/cached-killswitch.js";
 import type { GatewayStore } from "../src/store/types.js";
 import { MemoryCounterStore, MemoryTaintStoreWithTtl } from "../src/stores.js";
 
@@ -70,13 +71,15 @@ export async function createContext(options: { policy?: string; now?: Date } = {
   let currentTime = options.now ?? new Date();
   const store = new PgStore(currentDb);
   const now = (): Date => new Date(currentTime.getTime());
+  const killSwitch = new KillSwitch(new CachedKillSwitchStore(store, () => now().getTime()));
   const app = createApp({
     store,
     policy: loadPolicy(options.policy ?? policyYaml),
-    shield: new Shield({ policy: loadPolicy(options.policy ?? policyYaml), taint: new MemoryTaintStoreWithTtl(() => now().getTime()) }),
+    shield: new Shield({ policy: loadPolicy(options.policy ?? policyYaml), taint: new MemoryTaintStoreWithTtl(() => now().getTime()), killSwitch }),
     counters: new MemoryCounterStore(() => now().getTime()),
     agentKeys: new Map([["support-bot", agentKey], ["other-agent", otherAgentKey]]),
     adminKey,
+    killSwitch,
     now,
   });
   return { db: currentDb, store, app, setNow: (value) => { currentTime = value; }, now };

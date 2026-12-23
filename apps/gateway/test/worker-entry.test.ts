@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { D1_MIGRATION_SQL } from "../src/store/d1-migration.js";
+import { D1_MIGRATION_SQL, D1_V03_MIGRATION_SQL } from "../src/store/d1-migration.js";
 
 const testDirectory = dirname(fileURLToPath(import.meta.url));
 const sourceDirectory = resolve(testDirectory, "../src");
@@ -41,5 +41,8 @@ describe("Worker entry", () => {
     const migrationPath = resolve(sourceDirectory, "../drizzle-d1/0000_init.sql");
     const migrationFile = await readFile(migrationPath, "utf8");
     expect(D1_MIGRATION_SQL.replace(/\r\n/gu, "\n").trim()).toBe(migrationFile.replace(/\r\n/gu, "\n").trim());
+    const v03Path = resolve(sourceDirectory, "../drizzle-d1/0001_v03.sql");
+    const v03File = await readFile(v03Path, "utf8");
+    expect(D1_V03_MIGRATION_SQL.replace(/\r\n/gu, "\n").trim()).toBe(v03File.replace(/\r\n/gu, "\n").trim());
   });
 });

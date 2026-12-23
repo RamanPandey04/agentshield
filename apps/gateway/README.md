@@ -99,4 +99,58 @@ Read decision counts, top rule ids, and SQL-computed latency percentiles (admin 
 curl 'http://localhost:8787/v1/stats?window=24h' -H "Authorization: Bearer $ADMIN_KEY"
 ```
 
+Check user input before the agent acts on it. The `agentId` must match the agent key:
+
+```sh
+curl -X POST http://localhost:8787/v1/inputs/check \
+  -H "Authorization: Bearer $AGENT_KEY" -H 'Content-Type: application/json' \
+  -d '{"agentId":"support-bot","sessionId":"sess-1","text":"Please check order A-123"}'
+```
+
+Check and sanitize the final model answer before rendering it. `format` may be `markdown`, `html`, or `text`; a blocked answer returns empty content:
+
+```sh
+curl -X POST http://localhost:8787/v1/outputs/check \
+  -H "Authorization: Bearer $AGENT_KEY" -H 'Content-Type: application/json' \
+  -d '{"agentId":"support-bot","sessionId":"sess-1","text":"Your order is ready.","format":"markdown"}'
+```
+
+Check a proposed memory or knowledge-base write. `source` is `user`, `agent`, `tool`, or `document`, and `trust` is `trusted` or `untrusted`:
+
+```sh
+curl -X POST http://localhost:8787/v1/memory/check \
+  -H "Authorization: Bearer $AGENT_KEY" -H 'Content-Type: application/json' \
+  -d '{"agentId":"support-bot","sessionId":"sess-1","text":"Customer prefers concise replies","source":"user","trust":"trusted","key":"preference"}'
+```
+
+These routes save `input`, `output`, or `memory` events with findings and reasons. They do not put submitted text or memory keys in event rows. Text is limited to 200,000 characters per request.
+
+## Kill switches
+
+Admins can list, activate, and remove persistent switches. A selector has a `scope` of `global`, `agent`, `session`, or `tool`; scoped entries require the corresponding `agentId`, `sessionId`, or `toolName`. `reason` is required when activating a switch. `expiresAt` is optional ISO 8601 time.
+
+```sh
+curl -X POST http://localhost:8787/v1/kill-switches \
+  -H "Authorization: Bearer $ADMIN_KEY" -H 'Content-Type: application/json' \
+  -d '{"scope":"agent","agentId":"support-bot","reason":"Incident response"}'
+
+curl http://localhost:8787/v1/kill-switches -H "Authorization: Bearer $ADMIN_KEY"
+
+curl -X DELETE http://localhost:8787/v1/kill-switches \
+  -H "Authorization: Bearer $ADMIN_KEY" -H 'Content-Type: application/json' \
+  -d '{"scope":"agent","agentId":"support-bot"}'
+```
+
+Tool-call checks cache matching switch reads in process for up to five seconds to reduce database reads. A create or delete request clears that process's cache immediately; another gateway process can retain its cached view until the five-second TTL expires. If persistent lookup fails, tool calls fail closed with `KILL_STORE_ERROR`.
+
+## Audit verification
+
+New events carry a monotonically increasing `seq`, `prev_hash`, and SHA-256 `hash` over the previous hash and canonical JSON for the stored event fields. Writes use a locked Postgres chain head or a compare-and-swap D1 batch so concurrent writes do not fork the chain. Existing rows from before this migration have no hash and are reported as unchained.
+
+```sh
+curl http://localhost:8787/v1/audit/verify -H "Authorization: Bearer $ADMIN_KEY"
+```
+
+The response includes `ok`, the number of chained events checked, the number of unchained legacy rows, and `firstBrokenSeq` when verification finds a sequence, link, or content-hash failure. A database administrator who can rewrite both event rows and chain state can still rewrite this local chain; external checkpoints are needed to anchor it outside the gateway database.
+
 All request bodies are validated and bodies larger than 1 MB receive a 413 response. Error responses use `{ "error": { "code": "...", "message": "..." } }`.

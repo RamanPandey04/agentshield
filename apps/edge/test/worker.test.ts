@@ -33,7 +33,8 @@ describe("AgentShield Edge Worker", () => {
   beforeEach(async () => {
     const existingEvents = await database.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'events'").first();
     if (existingEvents !== null) {
-      for (const table of ["events", "approvals", "counters", "taints"]) await database.prepare(`DELETE FROM ${table}`).run();
+      for (const table of ["events", "approvals", "counters", "taints", "kill_switches"]) await database.prepare(`DELETE FROM ${table}`).run();
+      await database.prepare("UPDATE event_chain_head SET seq = 0, hash = ? WHERE id = 'events'").bind("0".repeat(64)).run();
     }
     now = NOW;
     fetchCalls = 0;
@@ -79,7 +80,7 @@ describe("AgentShield Edge Worker", () => {
     expect(response.status).toBe(200);
     expect(await json(response)).toEqual({ status: "ok" });
     const tables = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all<{ name: string }>();
-    expect(tables.results.map((row) => row.name)).toEqual(["approvals", "counters", "events", "taints"]);
+    expect(tables.results.map((row) => row.name)).toEqual(["approvals", "counters", "event_chain_head", "events", "kill_switches", "taints"]);
   });
 
   it("enforces gateway authentication for an agent route", async () => {

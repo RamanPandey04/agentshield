@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { GatewayStore, NewApproval, NewEvent } from "../src/store/types.js";
+import { verifyEventRows } from "../src/store/event-chain.js";
 
 const date = new Date("2026-01-02T03:04:05.000Z");
 const id = (tail: string): string => `00000000-0000-4000-8000-${tail.padStart(12, "0")}`;
@@ -49,6 +50,16 @@ export function runStoreContract(name: string, createStore: () => Promise<StoreC
       expect(event?.id).toBe(eventId);
       if (event === undefined) throw new Error("Expected one event");
       expect(await handle.store.listEvents({ limit: 1, before: { createdAt: event.createdAt, id: event.id } })).toEqual([]);
+    });
+
+    it("keeps concurrent event inserts on one verifiable chain", async () => {
+      await Promise.all(Array.from({ length: 20 }, (_value, index) => handle.store.saveEvent({
+        agentId: "agent-a", sessionId: `parallel-${index}`, kind: "tool_call", toolName: "lookup",
+        decision: "allow", score: index / 20, ruleIds: [], reasons: [], findings: [], latencyMs: index + 0.25,
+      })));
+      const rows = await handle.store.listAuditEvents();
+      expect(rows.map((row) => row.seq)).toEqual(Array.from({ length: 20 }, (_value, index) => index + 1));
+      expect((await verifyEventRows(rows))).toEqual({ ok: true, checked: 20, unchained: 0 });
     });
 
     it("creates, reads and decides approvals once", async () => {

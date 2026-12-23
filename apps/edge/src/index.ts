@@ -1,10 +1,11 @@
-import { Shield } from "@agentshield-raman/core";
+import { KillSwitch, Shield } from "@agentshield-raman/core";
 import {
   applyD1Migration,
   createApp as createGatewayApp,
   D1CounterStore,
   D1Store,
   D1TaintStore,
+  CachedKillSwitchStore,
 } from "@agentshield/gateway/worker";
 import { judgeFromEnv } from "@agentshield-raman/judges";
 import { Hono } from "hono";
@@ -34,13 +35,16 @@ function gatewayConfiguration(env: WorkerBindings): Runtime {
     PROMPT_GUARD_MODEL: env.PROMPT_GUARD_MODEL,
   };
   const judge = judgeFromEnv(judgeEnv);
+  const store = new D1Store(env.DB);
+  const killSwitch = new KillSwitch(new CachedKillSwitchStore(store));
   const gateway = createGatewayApp({
     policy,
-    shield: new Shield({ policy, ...(judge === undefined ? {} : { judge }), taint: new D1TaintStore(env.DB), screen: "untrusted" }),
-    store: new D1Store(env.DB),
+    shield: new Shield({ policy, ...(judge === undefined ? {} : { judge }), taint: new D1TaintStore(env.DB), screen: "untrusted", killSwitch }),
+    store,
     counters: new D1CounterStore(env.DB),
     agentKeys: parseAgentKeys(env.AGENTSHIELD_AGENT_KEYS),
     adminKey: env.AGENTSHIELD_ADMIN_KEY ?? "",
+    killSwitch,
   });
   const runtime = { gateway };
   runtimes.set(env.DB, runtime);

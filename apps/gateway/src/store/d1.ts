@@ -1,10 +1,13 @@
 import { and, asc, desc, eq, gt, gte, inArray, lt, or } from "drizzle-orm";
+import type { KillSwitchContext, KillSwitchEntry } from "@agentshield-raman/core";
 import { drizzle } from "drizzle-orm/d1";
 import type { D1Database } from "@cloudflare/workers-types";
-import { d1Approvals, d1Events } from "./d1-schema.js";
-import { statsWindowForMs, type ApprovalRow, type ApprovalStatus, type EventRow, type GatewayStore, type NewApproval, type NewEvent, type Stats } from "./types.js";
+import { d1Approvals, d1EventChainHead, d1Events, d1KillSwitches } from "./d1-schema.js";
+import { eventHashFields, hashEvent, EVENT_CHAIN_GENESIS } from "./event-chain.js";
+import { killSwitchId, killSwitchMatches } from "./kill-switch.js";
+import { statsWindowForMs, type ApprovalRow, type ApprovalStatus, type EventRow, type GatewayStore, type KillSwitchRow, type KillSwitchSelector, type NewApproval, type NewEvent, type Stats } from "./types.js";
 
-const d1Schema = { events: d1Events, approvals: d1Approvals };
+const d1Schema = { events: d1Events, approvals: d1Approvals, eventChainHead: d1EventChainHead, killSwitches: d1KillSwitches };
 type D1StoreDb = ReturnType<typeof drizzle<typeof d1Schema>>;
 
 function percentile(values: number[], fraction: number): number | null {
@@ -27,23 +30,27 @@ export class D1Store implements GatewayStore {
   }
 
   async saveEvent(event: NewEvent): Promise<string> {
-    const id = event.id ?? crypto.randomUUID();
-    await this.db.insert(d1Events).values({
-      id,
-      createdAt: event.createdAt ?? this.now(),
-      agentId: event.agentId,
-      sessionId: event.sessionId,
-      kind: event.kind,
-      toolName: event.toolName,
-      decision: event.decision,
-      score: event.score,
-      ruleIds: event.ruleIds,
-      reasons: event.reasons,
-      findings: event.findings,
-      latencyMs: event.latencyMs,
-      approvalId: event.approvalId ?? null,
-    });
-    return id;
+    const id = (event.id ?? crypto.randomUUID()).toLowerCase();
+    const createdAt = event.createdAt ?? this.now();
+    for (let attempt = 0; attempt < 64; attempt += 1) {
+      const head = await this.database.prepare("SELECT seq, hash FROM event_chain_head WHERE id = 'events' LIMIT 1")
+        .first<{ seq: number; hash: string }>();
+      if (head === null) throw new Error("Event chain head is missing");
+      const seq = head.seq + 1;
+      const prevHash = head.hash || EVENT_CHAIN_GENESIS;
+      const hash = await hashEvent(prevHash, eventHashFields({ ...event, id, createdAt }, seq));
+      const results = await this.database.batch([
+        this.database.prepare("UPDATE event_chain_head SET seq = ?, hash = ? WHERE id = 'events' AND seq = ? AND hash = ?")
+          .bind(seq, hash, head.seq, head.hash),
+        this.database.prepare(
+          "INSERT INTO events (id, created_at, agent_id, session_id, kind, tool_name, decision, score, rule_ids, reasons, findings, latency_ms, approval_id, seq, prev_hash, hash) " +
+          "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM event_chain_head WHERE id = 'events' AND seq = ? AND hash = ?)",
+        ).bind(id, createdAt.getTime(), event.agentId, event.sessionId, event.kind, event.toolName, event.decision, Math.fround(event.score),
+          JSON.stringify(event.ruleIds), JSON.stringify(event.reasons), JSON.stringify(event.findings), Math.fround(event.latencyMs), event.approvalId?.toLowerCase() ?? null, seq, prevHash, hash, seq, hash),
+      ]);
+      if (results[1]?.meta.changes === 1) return id;
+    }
+    throw new Error("Event chain append could not acquire the next sequence");
   }
 
   async createApproval(approval: NewApproval): Promise<void> {
@@ -98,6 +105,54 @@ export class D1Store implements GatewayStore {
       and(eq(d1Events.createdAt, query.before.createdAt), gt(d1Events.id, query.before.id)),
     );
     return base.where(predicate);
+  }
+
+  async listAuditEvents(): Promise<EventRow[]> {
+    return this.db.select().from(d1Events).orderBy(asc(d1Events.seq));
+  }
+
+  async listKillSwitches(): Promise<KillSwitchRow[]> {
+    const rows = await this.db.select().from(d1KillSwitches).orderBy(asc(d1KillSwitches.id));
+    return rows.map((row) => ({
+      scope: row.scope,
+      ...(row.agentId === null ? {} : { agentId: row.agentId }),
+      ...(row.sessionId === null ? {} : { sessionId: row.sessionId }),
+      ...(row.toolName === null ? {} : { toolName: row.toolName }),
+      reason: row.reason,
+      actor: row.actor,
+      ...(row.expiresAt === null ? {} : { expiresAt: row.expiresAt.getTime() }),
+      id: row.id,
+    }));
+  }
+
+  async findMatches(context: KillSwitchContext): Promise<readonly KillSwitchEntry[]> {
+    return (await this.listKillSwitches()).filter((entry) => killSwitchMatches(entry, context));
+  }
+
+  async set(entry: KillSwitchEntry): Promise<void> {
+    await this.db.insert(d1KillSwitches).values({
+      id: killSwitchId(entry),
+      scope: entry.scope,
+      agentId: entry.agentId ?? null,
+      sessionId: entry.sessionId ?? null,
+      toolName: entry.toolName ?? null,
+      reason: entry.reason,
+      actor: entry.actor,
+      expiresAt: entry.expiresAt === undefined ? null : new Date(entry.expiresAt),
+    }).onConflictDoUpdate({ target: d1KillSwitches.id, set: {
+      scope: entry.scope,
+      agentId: entry.agentId ?? null,
+      sessionId: entry.sessionId ?? null,
+      toolName: entry.toolName ?? null,
+      reason: entry.reason,
+      actor: entry.actor,
+      expiresAt: entry.expiresAt === undefined ? null : new Date(entry.expiresAt),
+    } });
+  }
+
+  async remove(entry: KillSwitchSelector): Promise<boolean> {
+    const deleted = await this.db.delete(d1KillSwitches).where(eq(d1KillSwitches.id, killSwitchId(entry))).returning({ id: d1KillSwitches.id });
+    return deleted.length > 0;
   }
 
   async stats(windowMs: number, now: Date): Promise<Stats> {
