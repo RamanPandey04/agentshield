@@ -3,10 +3,11 @@ import { access, readFile, writeFile } from "node:fs/promises";
 import { constants } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { Shield, loadPolicy, type Policy, type Verdict } from "@agentshield-raman/core";
+import { Shield, loadPolicy, scanModelFile, type Policy, type Verdict } from "@agentshield-raman/core";
 import { discoverPolicy } from "./init.js";
 import { scanRulesDirectory } from "./scanRules.js";
 import { formatRedteam, redteamPolicy } from "./redteam.js";
+import { scanMcpPackage } from "./scanMcp.js";
 
 const VERSION = "0.2.0";
 const TEMPLATE_NAMES = ["support-bot", "coding-agent", "browser-agent", "readonly"] as const;
@@ -22,6 +23,8 @@ Usage:
   agentshield scan [file|-] [--policy policy.yaml] [--trust untrusted|trusted] [--json]
   agentshield scan-rules [dir]
   agentshield redteam <policy.yaml> [--agent <id>] [--json] [--fail-under <percent>] [--allow-gaps]
+  agentshield scan-mcp <package-dir> [--json]
+  agentshield scan-model <file...> [--json]
   agentshield --help
   agentshield --version
 
@@ -214,6 +217,39 @@ async function scanCommand(args: string[], io: CliIO): Promise<number> {
   return result.decision === "block" ? 2 : 0;
 }
 
+async function scanMcpCommand(args: string[], io: CliIO): Promise<number> {
+  const json = args.includes("--json");
+  const dirs = args.filter((arg) => arg !== "--json");
+  if (dirs.length !== 1 || dirs[0]?.startsWith("--")) throw new Error("Usage: agentshield scan-mcp <package-dir> [--json]");
+  const report = await scanMcpPackage(resolve(dirs[0] ?? "."));
+  if (json) io.stdout(`${JSON.stringify(report, null, 2)}\n`);
+  else {
+    io.stdout(`Scanned ${report.files} files: ${report.decision.toUpperCase()}\n`);
+    for (const item of report.findings) io.stdout(`  ${item.ruleId} (${item.severity}) ${item.file}: ${item.message}\n`);
+  }
+  return report.decision === "block" ? 2 : report.decision === "require_approval" ? 1 : 0;
+}
+
+async function scanModelCommand(args: string[], io: CliIO): Promise<number> {
+  const json = args.includes("--json");
+  const files = args.filter((arg) => arg !== "--json");
+  if (files.length === 0) throw new Error("Usage: agentshield scan-model <file...> [--json]");
+  let worst = 0;
+  const results = [];
+  for (const file of files) {
+    // Model files can be gigabytes; pickles that matter are small, so very large non-zip files are read in full only up to 1 GiB.
+    const result = scanModelFile(file, await readFile(file));
+    results.push({ file, ...result });
+    worst = Math.max(worst, result.decision === "block" ? 2 : result.decision === "require_approval" ? 1 : 0);
+  }
+  if (json) io.stdout(`${JSON.stringify(results, null, 2)}\n`);
+  else for (const item of results) {
+    io.stdout(`${item.decision.toUpperCase().padEnd(16)} ${item.format.padEnd(12)} ${item.file}\n`);
+    for (const finding of item.findings) io.stdout(`    ${finding.ruleId}: ${finding.message}\n`);
+  }
+  return worst;
+}
+
 async function redteamCommand(args: string[], io: CliIO): Promise<number> {
   let policyPath: string | undefined;
   let agentId: string | undefined;
@@ -276,6 +312,8 @@ export async function runCli(args: string[], io: CliIO = processIO): Promise<num
   if (command === "scan") return scanCommand(rest, io);
   if (command === "scan-rules") return scanRulesCommand(rest, io);
   if (command === "redteam") return redteamCommand(rest, io);
+  if (command === "scan-mcp") return scanMcpCommand(rest, io);
+  if (command === "scan-model") return scanModelCommand(rest, io);
   throw new Error(`Unknown command: ${command}\nRun agentshield --help for usage.`);
 }
 

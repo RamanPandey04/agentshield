@@ -62,3 +62,5 @@ export { AnomalyDetector, MemoryBaselineStore } from "./agentguards/anomaly.js";
 export type { AgentBaseline, AnomalyEvent, AnomalyOptions, BaselineStore } from "./agentguards/anomaly.js";
 export { CredentialBroker, MemorySecretSource } from "./agentguards/credentials.js";
 export type { BrokeredSecret, InjectResult, SecretSource } from "./agentguards/credentials.js";
+export { pickleGlobals, scanModelFile } from "./supplychain/model.js";
+export type { ModelScanResult } from "./supplychain/model.js";
