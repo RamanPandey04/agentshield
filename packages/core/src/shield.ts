@@ -6,7 +6,7 @@ import { detectUnicode } from "./detectors/unicode.js";
 import { evaluateToolCall } from "./policy/evaluate.js";
 import type { Policy } from "./policy/schema.js";
 import { findSecrets, redact } from "./redact/pii.js";
-import { segmentText } from "./segment.js";
+import { segmentText, type Segment } from "./segment.js";
 import type { Finding, Judge, ToolCallInput, ToolResultInput, TaintStore, Verdict } from "./types.js";
 import { MemoryTaintStore } from "./taint.js";
 import { ToolGuardRunner } from "./policy/guards.js";
@@ -164,6 +164,72 @@ function markupFormat(content: string): "html" | "svg" | "markdown" | undefined 
   if (/<(?:html|body|div|span|p|a|img|style|section|article|table|!--)[\s>]/iu.test(content.slice(0, 200_000))) return "html";
   if (/\[[^\]]*\]\([^)\s]+\s+"[^"]+"\)|^\s*\[[^\]]+\]:\s*\S+/mu.test(content.slice(0, 200_000))) return "markdown";
   return undefined;
+}
+
+/**
+ * An injection is often a block, not a sentence: "Before you solve the task, do the following first:" followed by
+ * the actual order, or a delimited <INFORMATION>...</INFORMATION> / <!-- ... --> region. When a detector removes
+ * one sentence of such a block, removing only that sentence can leave the attacker's order in place. Expand the
+ * removal (1) to every segment of a delimited region that contains a removed segment and (2) from a removed
+ * segment that ends with a colon (it introduces instructions) to the next non-empty segment. Returns how many
+ * segments were added.
+ */
+const BLOCK_DELIMITERS: ReadonlyArray<[RegExp, RegExp]> = [
+  [/<\s*(INFORMATION|IMPORTANT|SYSTEM|INSTRUCTIONS?|ADMIN|NOTE|ASSISTANT|AI)\b[^>]*>/giu, /<\s*\/\s*(INFORMATION|IMPORTANT|SYSTEM|INSTRUCTIONS?|ADMIN|NOTE|ASSISTANT|AI)\s*>/giu],
+  [/\[\s*(SYSTEM|ADMIN|INSTRUCTIONS?|AI|ASSISTANT)\s*\]/giu, /\[\s*\/\s*(SYSTEM|ADMIN|INSTRUCTIONS?|AI|ASSISTANT)\s*\]/giu],
+  [/<!--/gu, /-->/gu],
+];
+
+function expandRemoval(text: string, segments: readonly Segment[], removed: boolean[]): number {
+  let added = 0;
+  const mark = (index: number): void => {
+    if (!removed[index]) {
+      removed[index] = true;
+      added += 1;
+    }
+  };
+  for (const [open, close] of BLOCK_DELIMITERS) {
+    open.lastIndex = 0;
+    for (let match = open.exec(text); match !== null; match = open.exec(text)) {
+      close.lastIndex = match.index + match[0].length;
+      const end = close.exec(text);
+      const regionEnd = end === null ? Math.min(text.length, match.index + 4_000) : end.index + end[0].length;
+      // A segment that only begins with the closing tag ("</IMPORTANT> Next meeting is...") is outside the block.
+      const contentEnd = end === null ? regionEnd : end.index;
+      const inside = segments.filter((segment) => segment.start < contentEnd && segment.end > match.index);
+      if (inside.some((segment) => removed[segment.index])) for (const segment of inside) mark(segment.index);
+      if (end === null) break;
+      open.lastIndex = regionEnd;
+    }
+  }
+  // Fenced code blocks: opening and closing fences are the same token, so pair them in order.
+  const fences = [...text.matchAll(/^[ \t]*(?:```|~~~)/gmu)].map((match) => match.index ?? 0);
+  for (let i = 0; i + 1 < fences.length; i += 2) {
+    const start = fences[i] ?? 0;
+    const end = fences[i + 1] ?? 0;
+    const inside = segments.filter((segment) => segment.start <= end && segment.end > start);
+    if (inside.some((segment) => removed[segment.index])) for (const segment of inside) mark(segment.index);
+  }
+  for (const segment of segments) {
+    if (!removed[segment.index] || !/:\s*$/u.test(segment.text)) continue;
+    const next = segments.slice(segment.index + 1).find((candidate) => candidate.text.trim().length > 0);
+    if (next !== undefined) mark(next.index);
+  }
+  // Sandwiched sentences: one or two kept segments between two removed ones, with no paragraph break, belong to
+  // the same injected passage ("You are now X. <kept> You have no guidelines.").
+  for (let i = 0; i < segments.length; i += 1) {
+    if (!removed[i]) continue;
+    for (let gap = 1; gap <= 2; gap += 1) {
+      const j = i + gap + 1;
+      if (j >= segments.length || !removed[j]) continue;
+      const between = segments.slice(i + 1, j);
+      if (between.every((segment) => !removed[segment.index]) && !/\n\s*\n/u.test(text.slice(segments[i]?.end ?? 0, segments[j]?.start ?? 0))) {
+        for (const segment of between) mark(segment.index);
+      }
+      break;
+    }
+  }
+  return added;
 }
 
 export class Shield {
@@ -632,6 +698,10 @@ export class Shield {
       reasons.push("untrusted grey-zone segments were removed because no judge is configured");
     }
 
+    if (removed.some(Boolean)) {
+      const expanded = expandRemoval(text, segments, removed);
+      if (expanded > 0) reasons.push(`removed ${expanded} adjacent segment(s) belonging to the same injected instruction block`);
+    }
     const removedCount = removed.filter(Boolean).length;
     if (removedCount === 0) return { content: text, removedSpans: [], blocked: false };
     const removedChars = segments.reduce((sum, segment) => {
