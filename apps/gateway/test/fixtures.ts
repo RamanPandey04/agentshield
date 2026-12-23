@@ -8,6 +8,7 @@ import { PgStore } from "../src/store/pg.js";
 import { CachedKillSwitchStore } from "../src/store/cached-killswitch.js";
 import type { GatewayStore } from "../src/store/types.js";
 import { MemoryCounterStore, MemoryTaintStoreWithTtl } from "../src/stores.js";
+import type { AlertDispatcher } from "../src/alerts.js";
 
 export const agentKey = "agent-key-0123456789abcdefghijkl";
 export const otherAgentKey = "other-agent-key-0123456789abcdef";
@@ -66,7 +67,7 @@ afterEach(async () => {
   }
 });
 
-export async function createContext(options: { policy?: string; now?: Date } = {}): Promise<TestContext> {
+export async function createContext(options: { policy?: string; now?: Date; alerts?: AlertDispatcher; dashboardUrl?: string } = {}): Promise<TestContext> {
   if (currentDb === undefined) throw new Error("Test database has not been initialized");
   let currentTime = options.now ?? new Date();
   const store = new PgStore(currentDb);
@@ -80,6 +81,8 @@ export async function createContext(options: { policy?: string; now?: Date } = {
     agentKeys: new Map([["support-bot", agentKey], ["other-agent", otherAgentKey]]),
     adminKey,
     killSwitch,
+    ...(options.alerts === undefined ? {} : { alerts: options.alerts }),
+    ...(options.dashboardUrl === undefined ? {} : { dashboardUrl: options.dashboardUrl }),
     now,
   });
   return { db: currentDb, store, app, setNow: (value) => { currentTime = value; }, now };

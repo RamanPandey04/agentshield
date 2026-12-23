@@ -6,6 +6,8 @@ import {
   D1Store,
   D1TaintStore,
   CachedKillSwitchStore,
+  AlertDispatcher,
+  createAlertSinks,
 } from "@agentshield/gateway/worker";
 import { judgeFromEnv } from "@agentshield-raman/judges";
 import { Hono } from "hono";
@@ -16,7 +18,7 @@ import type { WorkerBindings, WorkerHonoEnv } from "./env.js";
 import { bundledPolicy } from "./policy.js";
 
 type GatewayApp = ReturnType<typeof createGatewayApp>;
-type Runtime = { gateway: GatewayApp };
+type Runtime = { gateway: GatewayApp; pending: Promise<void>[] };
 type EdgeDependencies = { fetchImpl?: typeof fetch; now?: () => number };
 
 const runtimes = new WeakMap<object, Runtime>();
@@ -37,6 +39,16 @@ function gatewayConfiguration(env: WorkerBindings): Runtime {
   const judge = judgeFromEnv(judgeEnv);
   const store = new D1Store(env.DB);
   const killSwitch = new KillSwitch(new CachedKillSwitchStore(store));
+  const pending: Promise<void>[] = [];
+  const alerts = new AlertDispatcher(createAlertSinks({
+    ...(env.ALERT_WEBHOOK_URL === undefined ? {} : { webhookUrl: env.ALERT_WEBHOOK_URL }),
+    ...(env.ALERT_WEBHOOK_SECRET === undefined ? {} : { webhookSecret: env.ALERT_WEBHOOK_SECRET }),
+    ...(env.ALERT_SLACK_WEBHOOK_URL === undefined ? {} : { slackWebhookUrl: env.ALERT_SLACK_WEBHOOK_URL }),
+    ...(env.ALERT_TELEGRAM_BOT_TOKEN === undefined ? {} : { telegramBotToken: env.ALERT_TELEGRAM_BOT_TOKEN }),
+    ...(env.ALERT_TELEGRAM_CHAT_ID === undefined ? {} : { telegramChatId: env.ALERT_TELEGRAM_CHAT_ID }),
+    minimum: env.ALERT_MIN_SEVERITY ?? "approval",
+    ...(env.DASHBOARD_URL === undefined ? {} : { dashboardUrl: env.DASHBOARD_URL }),
+  }), env.ALERT_MIN_SEVERITY ?? "approval", (task) => { pending.push(task); });
   const gateway = createGatewayApp({
     policy,
     shield: new Shield({ policy, ...(judge === undefined ? {} : { judge }), taint: new D1TaintStore(env.DB), screen: "untrusted", killSwitch }),
@@ -45,8 +57,10 @@ function gatewayConfiguration(env: WorkerBindings): Runtime {
     agentKeys: parseAgentKeys(env.AGENTSHIELD_AGENT_KEYS),
     adminKey: env.AGENTSHIELD_ADMIN_KEY ?? "",
     killSwitch,
+    alerts,
+    ...(env.DASHBOARD_URL === undefined ? {} : { dashboardUrl: env.DASHBOARD_URL }),
   });
-  const runtime = { gateway };
+  const runtime = { gateway, pending };
   runtimes.set(env.DB, runtime);
   return runtime;
 }
@@ -112,7 +126,11 @@ export function createEdgeApp(dependencies: EdgeDependencies = {}): Hono<WorkerH
   });
   app.all("/v1/*", async (context) => {
     try {
-      return await gatewayConfiguration(context.env).gateway.fetch(context.req.raw);
+      const runtime = gatewayConfiguration(context.env);
+      const response = await runtime.gateway.fetch(context.req.raw);
+      const tasks = runtime.pending.splice(0);
+      if (tasks.length > 0) context.executionCtx.waitUntil(Promise.all(tasks));
+      return response;
     } catch {
       return context.json({ error: { code: "SERVICE_UNAVAILABLE", message: "The service could not complete the request" } }, 503);
     }
@@ -127,6 +145,14 @@ export function createEdgeApp(dependencies: EdgeDependencies = {}): Hono<WorkerH
   app.onError((_error, context) => context.json({ error: { code: "INTERNAL_ERROR", message: "The service could not complete the request" } }, 500));
   app.notFound((context) => context.json({ error: { code: "NOT_FOUND", message: "Route was not found" } }, 404));
   return app;
+}
+
+/** Purge D1 records older than RETENTION_DAYS when a Worker cron trigger runs. */
+export function scheduled(_controller: { cron: string }, env: WorkerBindings, context: { waitUntil(task: Promise<unknown>): void }): void {
+  const days = Number(env.RETENTION_DAYS);
+  if (!Number.isInteger(days) || days <= 0) return;
+  const task = ensureDatabase(env).then(() => new D1Store(env.DB).purgeBefore(new Date(Date.now() - days * 86_400_000))).then(() => undefined).catch(() => undefined);
+  context.waitUntil(task);
 }
 
 const app = createEdgeApp();

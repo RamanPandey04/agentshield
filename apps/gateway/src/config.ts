@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { AlertSettings } from "./alerts.js";
 
 export interface GatewayConfig {
   policyPath: string;
@@ -8,6 +9,8 @@ export interface GatewayConfig {
   pgliteDir: string;
   redisUrl?: string;
   port: number;
+  alerts: AlertSettings;
+  retentionDays?: number;
 }
 
 const EnvironmentSchema = z.object({
@@ -18,6 +21,14 @@ const EnvironmentSchema = z.object({
   PGLITE_DIR: z.string().trim().min(1).default("./.data/pglite"),
   REDIS_URL: z.string().trim().min(1).optional(),
   PORT: z.coerce.number().int().min(1).max(65535).default(8787),
+  ALERT_WEBHOOK_URL: z.string().trim().min(1).optional(),
+  ALERT_WEBHOOK_SECRET: z.string().min(1).optional(),
+  ALERT_SLACK_WEBHOOK_URL: z.string().trim().min(1).optional(),
+  ALERT_TELEGRAM_BOT_TOKEN: z.string().trim().min(1).optional(),
+  ALERT_TELEGRAM_CHAT_ID: z.string().trim().min(1).optional(),
+  ALERT_MIN_SEVERITY: z.enum(["block", "approval", "all"]).default("approval"),
+  DASHBOARD_URL: z.string().trim().min(1).optional(),
+  RETENTION_DAYS: z.coerce.number().int().positive().optional(),
 });
 
 /** Parse AGENTSHIELD_AGENT_KEYS entries in `agentId:key` form. */
@@ -56,5 +67,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig 
     pgliteDir: values.PGLITE_DIR,
     ...(values.REDIS_URL === undefined ? {} : { redisUrl: values.REDIS_URL }),
     port: values.PORT,
+    alerts: {
+      ...(values.ALERT_WEBHOOK_URL === undefined ? {} : { webhookUrl: values.ALERT_WEBHOOK_URL }),
+      ...(values.ALERT_WEBHOOK_SECRET === undefined ? {} : { webhookSecret: values.ALERT_WEBHOOK_SECRET }),
+      ...(values.ALERT_SLACK_WEBHOOK_URL === undefined ? {} : { slackWebhookUrl: values.ALERT_SLACK_WEBHOOK_URL }),
+      ...(values.ALERT_TELEGRAM_BOT_TOKEN === undefined ? {} : { telegramBotToken: values.ALERT_TELEGRAM_BOT_TOKEN }),
+      ...(values.ALERT_TELEGRAM_CHAT_ID === undefined ? {} : { telegramChatId: values.ALERT_TELEGRAM_CHAT_ID }),
+      minimum: values.ALERT_MIN_SEVERITY,
+      ...(values.DASHBOARD_URL === undefined ? {} : { dashboardUrl: values.DASHBOARD_URL }),
+    },
+    ...(values.RETENTION_DAYS === undefined ? {} : { retentionDays: values.RETENTION_DAYS }),
   };
 }

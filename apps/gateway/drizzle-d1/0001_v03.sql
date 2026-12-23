@@ -3,7 +3,7 @@ CREATE TABLE events_v03 (
   created_at INTEGER NOT NULL,
   agent_id TEXT NOT NULL,
   session_id TEXT NOT NULL,
-  kind TEXT NOT NULL CHECK (kind IN ('tool_call', 'tool_result', 'input', 'output', 'memory')),
+  kind TEXT NOT NULL CHECK (kind IN ('tool_call', 'tool_result', 'input', 'output', 'memory', 'erasure')),
   tool_name TEXT NOT NULL,
   decision TEXT NOT NULL CHECK (decision IN ('allow', 'redact', 'block', 'require_approval')),
   score REAL NOT NULL,
@@ -14,7 +14,8 @@ CREATE TABLE events_v03 (
   approval_id TEXT,
   seq INTEGER,
   prev_hash TEXT,
-  hash TEXT
+  hash TEXT,
+  erasure TEXT
 );
 INSERT INTO events_v03 (id, created_at, agent_id, session_id, kind, tool_name, decision, score, rule_ids, reasons, findings, latency_ms, approval_id)
 SELECT id, created_at, agent_id, session_id, kind, tool_name, decision, score, rule_ids, reasons, findings, latency_ms, approval_id FROM events;

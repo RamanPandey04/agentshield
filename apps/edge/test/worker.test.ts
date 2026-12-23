@@ -3,8 +3,9 @@ import { resolve } from "node:path";
 import type { Fetcher } from "@cloudflare/workers-types";
 import { convertV4MiniflareOptions, Miniflare, type V4MiniflareOptions } from "miniflare";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createEdgeApp } from "../src/index.js";
+import { createEdgeApp, scheduled } from "../src/index.js";
 import type { WorkerBindings } from "../src/env.js";
+import { D1Store } from "@agentshield/gateway/worker";
 
 const NOW = Date.UTC(2026, 11, 22, 12, 0, 0);
 const IP = "198.51.100.73";
@@ -81,6 +82,16 @@ describe("AgentShield Edge Worker", () => {
     expect(await json(response)).toEqual({ status: "ok" });
     const tables = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all<{ name: string }>();
     expect(tables.results.map((row) => row.name)).toEqual(["approvals", "counters", "event_chain_head", "events", "kill_switches", "taints"]);
+  });
+
+  it("purges old D1 records from the scheduled handler when retention is configured", async () => {
+    const store = new D1Store(database, () => new Date(NOW));
+    await store.saveEvent({ agentId: "support-bot", sessionId: "retention-old", kind: "input", toolName: "user_input", decision: "allow", score: 0, ruleIds: [], reasons: [], findings: [], latencyMs: 1, createdAt: new Date(0) });
+    const tasks: Promise<unknown>[] = [];
+    scheduled({ cron: "0 3 * * *" }, { ...env, RETENTION_DAYS: "1" }, { waitUntil: (task) => { tasks.push(task); } });
+    await Promise.all(tasks);
+    const rows = await database.prepare("SELECT kind, session_id FROM events ORDER BY seq").all<{ kind: string; session_id: string }>();
+    expect(rows.results).toEqual([{ kind: "erasure", session_id: "*" }]);
   });
 
   it("enforces gateway authentication for an agent route", async () => {

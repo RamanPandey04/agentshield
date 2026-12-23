@@ -1,10 +1,10 @@
 import type { KillSwitchContext, KillSwitchEntry } from "@agentshield-raman/core";
-import { and, asc, desc, eq, gt, gte, inArray, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, lt, ne, or, sql, type SQL } from "drizzle-orm";
 import type { GatewayDb } from "../db/client.js";
 import { approvals, eventChainHead, events, killSwitches } from "../db/schema.js";
-import { eventHashFields, hashEvent, EVENT_CHAIN_GENESIS } from "./event-chain.js";
+import { eventHashFields, erasedRangesFor, hashEvent, EVENT_CHAIN_GENESIS } from "./event-chain.js";
 import { killSwitchId, killSwitchMatches } from "./kill-switch.js";
-import { statsWindowForMs, type ApprovalRow, type ApprovalStatus, type EventRow, type GatewayStore, type KillSwitchRow, type KillSwitchSelector, type NewApproval, type NewEvent, type Stats } from "./types.js";
+import { statsWindowForMs, type ApprovalRow, type ApprovalStatus, type ErasureResult, type ErasureSelector, type EventRow, type GatewayStore, type KillSwitchRow, type KillSwitchSelector, type NewApproval, type NewEvent, type Stats } from "./types.js";
 
 /** PostgreSQL and PGlite implementation of the gateway storage contract. */
 export class PgStore implements GatewayStore {
@@ -37,6 +37,7 @@ export class PgStore implements GatewayStore {
         seq,
         prevHash,
         hash,
+        erasure: event.erasure ?? null,
       });
       await tx.update(eventChainHead).set({ seq, hash }).where(eq(eventChainHead.id, "events"));
     });
@@ -163,5 +164,73 @@ export class PgStore implements GatewayStore {
     const topRuleIds = [...ruleCounts].map(([ruleId, count]) => ({ ruleId, count }))
       .sort((left, right) => right.count - left.count || left.ruleId.localeCompare(right.ruleId)).slice(0, 10);
     return { window: statsWindowForMs(windowMs), counts, topRuleIds, latencyMs: { p50: latency?.p50 ?? null, p95: latency?.p95 ?? null } };
+  }
+
+  async eraseData(selector: ErasureSelector): Promise<ErasureResult> {
+    const eventFilters: SQL[] = [ne(events.kind, "erasure")];
+    const approvalFilters: SQL[] = [];
+    if (selector.agentId !== undefined) {
+      eventFilters.push(eq(events.agentId, selector.agentId));
+      approvalFilters.push(eq(approvals.agentId, selector.agentId));
+    }
+    if (selector.sessionIds !== undefined && selector.sessionIds.length > 0) {
+      eventFilters.push(inArray(events.sessionId, selector.sessionIds));
+      approvalFilters.push(inArray(approvals.sessionId, selector.sessionIds));
+    }
+    if (selector.before !== undefined) {
+      eventFilters.push(lt(events.createdAt, selector.before));
+      approvalFilters.push(lt(approvals.createdAt, selector.before));
+    }
+    if (eventFilters.length === 1 && approvalFilters.length === 0) throw new Error("Erasure selector must include a filter");
+    return this.db.transaction(async (tx) => {
+      const [head] = await tx.select().from(eventChainHead).where(eq(eventChainHead.id, "events")).for("update");
+      if (head === undefined) throw new Error("Event chain head is missing");
+      const selectedEvents = await tx.select().from(events).where(and(...eventFilters));
+      const selectedApprovals = approvalFilters.length === 0 ? [] : await tx.select().from(approvals).where(and(...approvalFilters));
+      const ranges = erasedRangesFor(selectedEvents);
+      const metadata = {
+        removedEvents: selectedEvents.length,
+        removedApprovals: selectedApprovals.length,
+        selector: {
+          ...(selector.agentId === undefined ? {} : { agentId: selector.agentId }),
+          ...(selector.sessionIds === undefined ? {} : { sessionIds: selector.sessionIds }),
+          ...(selector.before === undefined ? {} : { before: selector.before.toISOString() }),
+        },
+        ranges,
+      };
+      const id = crypto.randomUUID().toLowerCase();
+      const createdAt = new Date();
+      const marker: NewEvent = {
+        id,
+        createdAt,
+        agentId: selector.agentId ?? "system",
+        sessionId: selector.sessionIds?.[0] ?? "*",
+        kind: "erasure",
+        toolName: "erasure",
+        decision: "allow",
+        score: 0,
+        ruleIds: [],
+        reasons: [`Erasure removed ${metadata.removedEvents} events and ${metadata.removedApprovals} approvals`],
+        findings: [],
+        latencyMs: 0,
+        erasure: metadata,
+      };
+      const seq = head.seq + 1;
+      const prevHash = head.hash || EVENT_CHAIN_GENESIS;
+      const hash = await hashEvent(prevHash, eventHashFields({ ...marker, id, createdAt } as NewEvent & { id: string; createdAt: Date }, seq));
+      await tx.insert(events).values({
+        id, createdAt, agentId: marker.agentId, sessionId: marker.sessionId, kind: "erasure", toolName: "erasure",
+        decision: "allow", score: 0, ruleIds: [], reasons: marker.reasons, findings: [], latencyMs: 0, approvalId: null,
+        seq, prevHash, hash, erasure: metadata,
+      });
+      await tx.delete(events).where(and(...eventFilters));
+      if (approvalFilters.length > 0) await tx.delete(approvals).where(and(...approvalFilters));
+      await tx.update(eventChainHead).set({ seq, hash }).where(eq(eventChainHead.id, "events"));
+      return { removedEvents: selectedEvents.length, removedApprovals: selectedApprovals.length, erased: ranges };
+    });
+  }
+
+  async purgeBefore(before: Date): Promise<ErasureResult> {
+    return this.eraseData({ before });
   }
 }

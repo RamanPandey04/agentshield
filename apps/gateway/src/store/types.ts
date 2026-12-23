@@ -1,9 +1,35 @@
 import type { KillSwitchEntry, KillSwitchStore } from "@agentshield-raman/core";
 
-export type EventKind = "tool_call" | "tool_result" | "input" | "output" | "memory";
+export type EventKind = "tool_call" | "tool_result" | "input" | "output" | "memory" | "erasure";
 export type EventDecision = "allow" | "redact" | "block" | "require_approval";
 export type ApprovalStatus = "pending" | "approved" | "rejected" | "consumed" | "expired";
 export type StatsWindow = "1h" | "24h" | "7d";
+
+export interface ErasedRange {
+  firstSeq: number;
+  lastSeq: number;
+  firstPrevHash: string;
+  lastHash: string;
+}
+
+export interface ErasureMetadata {
+  removedEvents: number;
+  removedApprovals: number;
+  selector: { agentId?: string; sessionIds?: string[]; before?: string };
+  ranges: ErasedRange[];
+}
+
+export interface ErasureSelector {
+  agentId?: string;
+  sessionIds?: string[];
+  before?: Date;
+}
+
+export interface ErasureResult {
+  removedEvents: number;
+  removedApprovals: number;
+  erased: ErasedRange[];
+}
 
 export interface NewEvent {
   id?: string;
@@ -19,15 +45,17 @@ export interface NewEvent {
   findings: unknown[];
   latencyMs: number;
   approvalId?: string;
+  erasure?: ErasureMetadata;
 }
 
-export interface EventRow extends Omit<NewEvent, "id" | "createdAt" | "approvalId"> {
+export interface EventRow extends Omit<NewEvent, "id" | "createdAt" | "approvalId" | "erasure"> {
   id: string;
   createdAt: Date;
   approvalId: string | null;
   seq: number | null;
   prevHash: string | null;
   hash: string | null;
+  erasure?: ErasureMetadata | null;
 }
 
 export type KillSwitchSelector = Pick<KillSwitchEntry, "scope" | "agentId" | "sessionId" | "toolName">;
@@ -41,6 +69,7 @@ export interface AuditVerificationResult {
   checked: number;
   unchained: number;
   firstBrokenSeq?: number;
+  erased?: Array<Pick<ErasedRange, "firstSeq" | "lastSeq">>;
 }
 
 export interface NewApproval {
@@ -92,4 +121,6 @@ export interface GatewayStore extends KillSwitchStore {
   set(entry: KillSwitchEntry): Promise<void>;
   remove(entry: KillSwitchSelector): Promise<boolean>;
   stats(windowMs: number, now: Date): Promise<Stats>;
+  eraseData(selector: ErasureSelector): Promise<ErasureResult>;
+  purgeBefore(before: Date): Promise<ErasureResult>;
 }

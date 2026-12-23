@@ -15,6 +15,13 @@
       "when": 1798038000000,
       "tag": "0001_gateway_v03",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798124400000,
+      "tag": "0002_erasure",
+      "breakpoints": true
     }
   ]
 }

@@ -35,6 +35,14 @@ The default policy path is `./policy.yaml`; the example is available as `./polic
 | `PGLITE_DIR` | No | `./.data/pglite` | PGlite data directory; use `memory://` for ephemeral storage |
 | `REDIS_URL` | No | — | Redis URL for counters and taint; memory stores are used when absent |
 | `PORT` | No | `8787` | HTTP port |
+| `ALERT_WEBHOOK_URL` | No | — | Generic JSON webhook destination |
+| `ALERT_WEBHOOK_SECRET` | No | — | Optional HMAC-SHA256 signing secret for the generic webhook |
+| `ALERT_SLACK_WEBHOOK_URL` | No | — | Slack incoming webhook destination |
+| `ALERT_TELEGRAM_BOT_TOKEN` | No | — | Telegram bot token (used with `ALERT_TELEGRAM_CHAT_ID`) |
+| `ALERT_TELEGRAM_CHAT_ID` | No | — | Telegram destination chat id |
+| `ALERT_MIN_SEVERITY` | No | `approval` | `block`, `approval`, or `all` alert threshold |
+| `DASHBOARD_URL` | No | — | Dashboard base URL used to build approval links |
+| `RETENTION_DAYS` | No | — | Delete AgentShield events and approvals older than this many days |
 
 ## API examples
 
@@ -152,5 +160,54 @@ curl http://localhost:8787/v1/audit/verify -H "Authorization: Bearer $ADMIN_KEY"
 ```
 
 The response includes `ok`, the number of chained events checked, the number of unchained legacy rows, and `firstBrokenSeq` when verification finds a sequence, link, or content-hash failure. A database administrator who can rewrite both event rows and chain state can still rewrite this local chain; external checkpoints are needed to anchor it outside the gateway database.
+
+## Alerts
+
+Set one or more alert destinations above. Alerts are sent asynchronously and retried once; delivery failures do not change a policy decision or HTTP response. The generic webhook receives JSON and, when `ALERT_WEBHOOK_SECRET` is set, the body has an `X-AgentShield-Signature: sha256=<hex>` HMAC-SHA256 header. Slack receives Block Kit sections; Telegram receives a `sendMessage` request.
+
+Alerts cover new approvals, critical blocks, honeytoken and canary triggers, kill-switch changes, and failed audit verification. `ALERT_MIN_SEVERITY=block` sends critical threat alerts, `approval` also sends approval and other security-operation alerts, and `all` includes informational events. Delivery is limited to one alert per agent and rule per minute in each gateway process. Edge workers apply a best-effort in-memory limit.
+
+Payloads contain event type, decision, agent and tool identifiers, rule ids, counts, and redacted event reasons. Tool arguments, message content, approval argument snapshots, secrets, and request text are not sent. Configure `DASHBOARD_URL` to include a direct approval link in Slack, Telegram, and generic webhook payloads.
+
+## Approval review
+
+`GET /v1/approvals/:id` returns the policy `risk` and a one-line `summary` derived from rule ids, in addition to the redacted approval record. Approve a single approval with the existing `/decision` route. Admins can decide a batch of up to 100 ids:
+
+| Rule prefix | Summary shown |
+| --- | --- |
+| `CMD_` | Command needs review |
+| `URL_` | External URL access needs review |
+| `PKG_` | Package change needs review |
+| `SQL_` | Database query needs review |
+| `FS_` | File system change needs review |
+| `PAY_` | Payment needs review (new payee rules say “New payee for a payment”) |
+| `MSG_` | Message needs review |
+| `POLICY_` | Policy requires review |
+| `LOOP_` | Repeated action needs review |
+| `MANIFEST_` | Manifest change needs review |
+
+```sh
+curl -X POST http://localhost:8787/v1/approvals/decisions \
+  -H "Authorization: Bearer $ADMIN_KEY" -H 'Content-Type: application/json' \
+  -d '{"ids":["LOW_RISK_APPROVAL_UUID","HIGH_RISK_APPROVAL_UUID"],"decision":"approve","reviewer":"operator"}'
+```
+
+The response separates `decided` ids from `skipped` ids. High-risk approvals are skipped during batch approval and must be reviewed individually. Batch rejection can include high-risk approvals.
+
+## Erasure and retention
+
+Admins can remove one session's AgentShield event and approval records or apply a bulk selector by agent, session ids, and/or creation time:
+
+```sh
+curl -X DELETE http://localhost:8787/v1/sessions/sess-1/data -H "Authorization: Bearer $ADMIN_KEY"
+
+curl -X POST http://localhost:8787/v1/erasure \
+  -H "Authorization: Bearer $ADMIN_KEY" -H 'Content-Type: application/json' \
+  -d '{"agentId":"support-bot","before":"2026-01-01T00:00:00Z"}'
+```
+
+An erasure appends a hash-chain `erasure` event with the selector, deletion counts, and hash bridges for removed event ranges. `/v1/audit/verify` reports those ranges in `erased` and still checks the remaining chain for tampering. Erasure removes AgentShield's own event and approval records only; it does not remove data from an agent, customer, tool, or other connected system.
+
+Set `RETENTION_DAYS` to enable scheduled deletion. Node gateways run a purge daily. The edge worker exports a `scheduled` handler but this repository does not enable a cron trigger by default. To enable it, add a Cloudflare Worker cron trigger under `triggers.crons` in your deployment configuration, for example `"0 3 * * *"`, and set `RETENTION_DAYS` as a Worker binding.
 
 All request bodies are validated and bodies larger than 1 MB receive a 413 response. Error responses use `{ "error": { "code": "...", "message": "..." } }`.
