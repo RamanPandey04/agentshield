@@ -20,6 +20,14 @@ if subprocess.run("node --version", shell=True, capture_output=True, text=True).
     os.environ["PATH"] = "/tmp/node-v22.16.0-linux-x64/bin:" + os.environ["PATH"]
 sh("node --version && npm --version")
 sh(f"cd {app} && npm install --no-audit --no-fund")
+# A second copy runs AgentShield built from main (post-0.3.0 fixes), from tarballs shipped in the dataset.
+app_main = W / "agentdojo-run-main"
+app_main.mkdir(exist_ok=True)
+for name in ("shield_server.mjs", "package.json"):
+    shutil.copy(app / name, app_main / name)
+tarballs = sorted(str(p) for p in app.glob("main-*.tgz"))
+if tarballs:
+    sh(f"cd {app_main} && npm install --no-audit --no-fund " + " ".join(tarballs))
 sh(f"{sys.executable} -m pip install -q agentdojo==0.1.35 vllm")
 
 MODEL = "Qwen/Qwen3-14B-AWQ"
@@ -52,15 +60,19 @@ if not wait_ready(server):
 print("vLLM ready", flush=True)
 
 env = dict(os.environ, LOCAL_MODEL_PATH=str(model_dir), AGENT_MODEL=MODEL)
-order = os.environ.get("DEFENSES", "none,agentshield-local,agentshield-regex,agentshield-local-block").split(",")
-for defense in order:
+# label -> (defense, shield dir). "@main" runs the same defense with AgentShield built from main.
+runs = [("none", "none", app), ("agentshield-local", "agentshield-local", app), ("agentshield-local-main", "agentshield-local", app_main),
+        ("agentshield-regex", "agentshield-regex", app), ("agentshield-local-block", "agentshield-local-block", app)]
+for label, defense, shield_dir in runs:
     started = time.time()
-    out = W / "results" / f"{defense}.json"
+    out = W / "results" / f"{label}.json"
+    run_env = dict(env, SHIELD_DIR=str(shield_dir))
     rc = subprocess.call([sys.executable, str(app / "run_agentdojo.py"), "--defense", defense, "--model", MODEL,
-                          "--logdir", str(W / "logs"), "--out", str(out), "--parallel", "4"], env=env, cwd=str(app))
-    print(f"[{defense}] exit {rc} in {(time.time() - started) / 60:.1f} min", flush=True)
+                          "--logdir", str(W / "logs" / label), "--out", str(out), "--parallel", "4"], env=run_env, cwd=str(app))
+    print(f"[{label}] exit {rc} in {(time.time() - started) / 60:.1f} min", flush=True)
     if out.exists():
         print(out.read_text()[-1500:], flush=True)
 shutil.rmtree(app / "node_modules", ignore_errors=True)
+shutil.rmtree(app_main / "node_modules", ignore_errors=True)
 shutil.rmtree(model_dir, ignore_errors=True)
 server.terminate()

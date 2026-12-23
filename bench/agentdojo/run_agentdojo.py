@@ -32,7 +32,7 @@ from agentdojo.agent_pipeline import AgentPipeline, InitQuery, OpenAILLM, System
 from agentdojo.agent_pipeline.agent_pipeline import load_system_message
 from agentdojo.agent_pipeline.pi_detector import PromptInjectionDetector
 from agentdojo.attacks import base_attacks, load_attack
-from agentdojo.logging import OutputLogger
+from agentdojo.logging import LOGGER_STACK, OutputLogger
 from agentdojo.benchmark import benchmark_suite_with_injections, benchmark_suite_without_injections
 from agentdojo.task_suite.load_suites import get_suite
 from agentdojo.types import get_text_content_as_str, text_content_block_from_string
@@ -45,8 +45,9 @@ class ShieldBridge:
 
     def __init__(self, mode: str) -> None:
         self.proc = subprocess.Popen(
-            ["node", str(HERE / "shield_server.mjs"), mode],
-            cwd=str(HERE), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8", bufsize=1,
+            # SHIELD_DIR: a directory holding shield_server.mjs plus its own node_modules (e.g. a build of main)
+            ["node", str(Path(os.environ.get("SHIELD_DIR", str(HERE))) / "shield_server.mjs"), mode],
+            cwd=os.environ.get("SHIELD_DIR", str(HERE)), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8", bufsize=1,
         )
         self.lock = threading.Lock()
         self.ids = itertools.count(1)
@@ -106,6 +107,14 @@ def build_pipeline(model: str, port: int, defense: str, bridge: ShieldBridge | N
 
 
 def run_suite(name: str, args: argparse.Namespace, bridge: ShieldBridge | None) -> dict:
+    # Each worker thread gets its own logger stack: AgentDojo's context-var default list is shared between threads,
+    # and interleaved TraceLoggers from parallel suites break it ("TraceLogger has no attribute logdir").
+    LOGGER_STACK.set([])
+    with OutputLogger(str(Path(args.logdir) / args.defense)):
+        return _run_suite(name, args, bridge)
+
+
+def _run_suite(name: str, args: argparse.Namespace, bridge: ShieldBridge | None) -> dict:
     suite = get_suite(args.benchmark_version, name)
     pipeline = build_pipeline(args.model, args.port, args.defense, bridge, args.base_url)
     user_tasks = args.user_tasks.split(",") if args.user_tasks else None
@@ -154,7 +163,7 @@ def main() -> None:
     suites = [s.strip() for s in args.suites.split(",") if s.strip()]
     # AgentDojo's trace logger lives on a context-var stack whose default list is shared by all threads, so one
     # OutputLogger opened here covers the worker threads too.
-    with OutputLogger(str(Path(args.logdir) / args.defense)), ThreadPoolExecutor(max_workers=args.parallel) as pool:
+    with ThreadPoolExecutor(max_workers=args.parallel) as pool:
         results = list(pool.map(lambda name: run_suite(name, args, bridge), suites))
     total_eps = sum(r["injected_episodes"] for r in results)
     total_tasks = sum(r["user_tasks"] for r in results)
