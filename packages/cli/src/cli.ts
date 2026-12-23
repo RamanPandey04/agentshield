@@ -9,6 +9,7 @@ import { scanRulesDirectory } from "./scanRules.js";
 import { formatRedteam, redteamPolicy } from "./redteam.js";
 import { scanMcpPackage } from "./scanMcp.js";
 import { complianceMatrix, formatCompliance } from "./compliance.js";
+import { CLAUDE_CODE_SETTINGS, runClaudeCodeHook } from "./hook.js";
 
 const VERSION = "0.2.0";
 const TEMPLATE_NAMES = ["support-bot", "coding-agent", "browser-agent", "readonly"] as const;
@@ -27,6 +28,7 @@ Usage:
   agentshield scan-mcp <package-dir> [--json]
   agentshield scan-model <file...> [--json]
   agentshield compliance <policy.yaml> [--json] [--out report.md]
+  agentshield hook claude-code [--allow-private] [--print-settings]   (reads the hook JSON on stdin)
   agentshield --help
   agentshield --version
 
@@ -219,6 +221,26 @@ async function scanCommand(args: string[], io: CliIO): Promise<number> {
   return result.decision === "block" ? 2 : 0;
 }
 
+async function hookCommand(args: string[], io: CliIO): Promise<number> {
+  if (args[0] !== "claude-code") throw new Error("Usage: agentshield hook claude-code [--allow-private] [--print-settings]");
+  if (args.includes("--print-settings")) {
+    io.stdout(`${JSON.stringify(CLAUDE_CODE_SETTINGS, null, 2)}\n`);
+    return 0;
+  }
+  const chunks: string[] = [];
+  for await (const chunk of io.stdin()) chunks.push(chunk);
+  try {
+    const outcome = await runClaudeCodeHook(chunks.join(""), { allowPrivate: args.includes("--allow-private") });
+    if (outcome.stdout !== undefined) io.stdout(outcome.stdout);
+    if (outcome.stderr !== undefined) io.stderr(outcome.stderr);
+    return outcome.exitCode;
+  } catch (error) {
+    // Exit 2 makes Claude Code block the tool call: a security hook that crashed must not wave the call through.
+    io.stderr(`AgentShield hook failed (${error instanceof Error ? error.message : "error"}); blocking to be safe.\n`);
+    return 2;
+  }
+}
+
 async function complianceCommand(args: string[], io: CliIO): Promise<number> {
   let policyPath: string | undefined;
   let out: string | undefined;
@@ -339,6 +361,7 @@ export async function runCli(args: string[], io: CliIO = processIO): Promise<num
   if (command === "redteam") return redteamCommand(rest, io);
   if (command === "scan-mcp") return scanMcpCommand(rest, io);
   if (command === "compliance") return complianceCommand(rest, io);
+  if (command === "hook") return hookCommand(rest, io);
   if (command === "scan-model") return scanModelCommand(rest, io);
   throw new Error(`Unknown command: ${command}\nRun agentshield --help for usage.`);
 }
