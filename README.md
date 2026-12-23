@@ -146,6 +146,12 @@ What this shows, honestly:
   points.
 - **deepset is not independent for v3:** its *train* split was in the training data (the test split was not),
   so treat the 0.899 as in-distribution.
+- **A v4 attempt that did not ship (negative result):** 3,271 more generated rows aimed at v3's dev-split false
+  positives and at Hinglish lowered false positives on the dev split (8.9% -> 2.5%), but on the held-out tests v4
+  was worse than v3 everywhere (free-form F1 0.838 vs 0.868, Hinglish free-form recall 0.375 vs 0.50). The dev gain
+  came from dev rows written by the same generator as the new training rows. v3 stays the released model; the
+  lesson is that more LLM-generated text of one style does not fix real-world Hinglish, and a human-written
+  Hinglish set is the next step.
 - **History:** v1 scored 0.978 on templated text but 0.31 on hand-written text (it had memorised template
   phrases); v2 added 317 generated examples and did not move free-form recall. Diverse generators,
   cross-model label checks and human-written data are what changed the result.
