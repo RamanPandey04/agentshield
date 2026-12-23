@@ -9,6 +9,17 @@ import { findSecrets, redact } from "./redact/pii.js";
 import { segmentText } from "./segment.js";
 import type { Finding, Judge, ToolCallInput, ToolResultInput, TaintStore, Verdict } from "./types.js";
 import { MemoryTaintStore } from "./taint.js";
+import { ToolGuardRunner } from "./policy/guards.js";
+import type { PackageRegistryLookup } from "./guards/packages.js";
+import { LoopDetector } from "./dataguards/loop.js";
+import { sanitizeOutput } from "./dataguards/output.js";
+import { checkMemoryWrite, type MemoryWriteInput } from "./dataguards/memory.js";
+import { scanDocument } from "./dataguards/document.js";
+import { detectJailbreak } from "./inputguards/jailbreak.js";
+import { checkContextBudget, type ContextBudgetOptions } from "./inputguards/flooding.js";
+import { detectCanaryLeak, detectPromptLeak, type Canary } from "./integrity/canary.js";
+import type { HoneytokenRegistry } from "./integrity/honeytoken.js";
+import type { KillSwitch } from "./integrity/killswitch.js";
 
 function blockedContent(toolName: string, findings: Finding[]): string {
   const ruleIds = [...new Set(findings.map((item) => item.ruleId))];
@@ -145,6 +156,16 @@ function contentBounds(segment: { start: number; end: number; text: string }): {
 }
 
 /** Check tool calls before execution and sanitize tool results before returning them to an agent. */
+/** Markup worth a hidden-content scan; plain text and JSON go straight to the detector cascade. */
+function markupFormat(content: string): "html" | "svg" | "markdown" | undefined {
+  const head = content.slice(0, 4_000).trimStart();
+  if (head.startsWith("{") || head.startsWith("[")) return undefined;
+  if (/<svg[\s>]/iu.test(head)) return "svg";
+  if (/<(?:html|body|div|span|p|a|img|style|section|article|table|!--)[\s>]/iu.test(content.slice(0, 200_000))) return "html";
+  if (/\[[^\]]*\]\([^)\s]+\s+"[^"]+"\)|^\s*\[[^\]]+\]:\s*\S+/mu.test(content.slice(0, 200_000))) return "markdown";
+  return undefined;
+}
+
 export class Shield {
   private readonly policy: Policy;
   private readonly judge: Judge | undefined;
@@ -154,12 +175,39 @@ export class Shield {
   private readonly screen: "grey" | "untrusted";
   private readonly judgeTimeoutMs: number;
   private readonly sanitize: "block" | "spans";
+  private readonly guardRunner = new ToolGuardRunner();
+  private readonly loopDetectors = new Map<string, LoopDetector>();
+  private readonly killSwitch: KillSwitch | undefined;
+  private readonly honeytokens: HoneytokenRegistry | undefined;
+  private readonly canaries: readonly Canary[];
+  private readonly systemPrompt: string | undefined;
+  private readonly registry: PackageRegistryLookup | undefined;
+  private readonly contextBudget: ContextBudgetOptions | undefined;
 
   /**
    * `screen`: "grey" (default) asks the judge only when the heuristics are unsure; "untrusted" also sends every
    * untrusted result the heuristics did not block to the judge (slower and costs judge calls, catches more).
    */
-  constructor(opts: { policy: Policy; judge?: Judge; thresholds?: { block?: number; judge?: number }; taint?: TaintStore; screen?: "grey" | "untrusted"; judgeTimeoutMs?: number; sanitize?: "block" | "spans" }) {
+  constructor(opts: {
+    policy: Policy; judge?: Judge; thresholds?: { block?: number; judge?: number }; taint?: TaintStore; screen?: "grey" | "untrusted"; judgeTimeoutMs?: number; sanitize?: "block" | "spans";
+    /** Checked first on every tool call; an active switch (or a store error) blocks. */
+    killSwitch?: KillSwitch;
+    /** Planted decoy credentials; one appearing in tool arguments or model output means the agent is hijacked. */
+    honeytokens?: HoneytokenRegistry;
+    /** System-prompt canaries and the prompt itself, for leak detection in tool arguments and model output. */
+    canaries?: readonly Canary[];
+    systemPrompt?: string;
+    /** Registry lookup for package-install guards (slopsquatting); omitted = offline checks only. */
+    packageRegistry?: PackageRegistryLookup;
+    /** Context-flooding budget for tool results and user input. */
+    contextBudget?: ContextBudgetOptions;
+  }) {
+    this.killSwitch = opts.killSwitch;
+    this.honeytokens = opts.honeytokens;
+    this.canaries = opts.canaries ?? [];
+    this.systemPrompt = opts.systemPrompt;
+    this.registry = opts.packageRegistry;
+    this.contextBudget = opts.contextBudget;
     this.screen = opts.screen ?? "grey";
     this.judgeTimeoutMs = opts.judgeTimeoutMs ?? 5000;
     this.sanitize = opts.sanitize ?? "spans";
@@ -172,6 +220,10 @@ export class Shield {
 
   /** Enforce the policy and inspect serialized arguments before a tool can receive them. */
   async checkToolCall(input: ToolCallInput): Promise<Verdict> {
+    if (this.killSwitch !== undefined) {
+      const killed = await this.killSwitch.check({ agentId: input.agentId, sessionId: input.sessionId, toolName: input.toolName });
+      if (killed.length > 0) return { decision: "block", findings: killed, reasons: killed.map((item) => item.message), taintSession: false, score: 1 };
+    }
     let tainted: boolean;
     try {
       tainted = await this.taintStore.isTainted(input.sessionId);
@@ -214,6 +266,50 @@ export class Shield {
       baseDecision = mergeDecision(baseDecision, "require_approval");
       reasons.push("tool arguments contain personal information and require approval");
     }
+    // Planted decoys and system-prompt canaries in outgoing arguments: the agent is exfiltrating what it should never see.
+    const trapFindings = [...(this.honeytokens?.detect(serialized) ?? []), ...(this.canaries.length > 0 ? detectCanaryLeak(serialized, this.canaries) : [])].filter((item) => item.ruleId !== "INPUT_TRUNCATED");
+    if (trapFindings.length > 0) {
+      findings.push(...trapFindings);
+      baseDecision = "block";
+      reasons.push("tool arguments contain a planted decoy credential or system-prompt canary");
+    }
+
+    // Argument guards declared for this tool (shell, URL/SSRF, package, SQL, path, payment, message).
+    const guards = this.policy.agents[input.agentId]?.tools[input.toolName]?.guards;
+    if (guards !== undefined && guards.length > 0 && baseDecision !== "block") {
+      try {
+        const guarded = await this.guardRunner.run(guards, input.args, { agentId: input.agentId, sessionId: input.sessionId, toolName: input.toolName, ...(this.registry === undefined ? {} : { registry: this.registry }) });
+        findings.push(...guarded.findings);
+        reasons.push(...guarded.reasons);
+        baseDecision = mergeDecision(baseDecision, guarded.decision === "redact" ? "allow" : guarded.decision);
+      } catch {
+        findings.push({ detector: "policy", ruleId: "GUARD_FAILURE", severity: "critical", score: 1, message: "An argument guard failed" });
+        reasons.push("an argument guard failed");
+        baseDecision = "block";
+      }
+    }
+
+    // Loop / runaway-cost detection for agents whose policy enables it. Recorded only for calls that would run.
+    const loopPolicy = this.policy.agents[input.agentId]?.loop;
+    if (loopPolicy !== undefined && baseDecision !== "block") {
+      let detector = this.loopDetectors.get(input.agentId);
+      if (detector === undefined) {
+        detector = new LoopDetector({
+          ...(loopPolicy.repeat_threshold === undefined ? {} : { repeatThreshold: loopPolicy.repeat_threshold }),
+          ...(loopPolicy.window_ms === undefined ? {} : { windowMs: loopPolicy.window_ms }),
+          ...(loopPolicy.max_calls_per_session === undefined ? {} : { maxCallsPerSession: loopPolicy.max_calls_per_session }),
+          ...(loopPolicy.max_cost_per_session === undefined ? {} : { maxCostPerSession: loopPolicy.max_cost_per_session }),
+        });
+        this.loopDetectors.set(input.agentId, detector);
+      }
+      const loop = detector.record({ sessionId: input.sessionId, toolName: input.toolName, args: input.args });
+      if (loop.decision !== "allow") {
+        findings.push(...loop.findings);
+        reasons.push(...loop.reasons);
+        baseDecision = mergeDecision(baseDecision, loop.decision === "redact" ? "allow" : loop.decision);
+      }
+    }
+
     if (reasons.length === 0) reasons.push("tool call is allowed by policy");
     return {
       decision: baseDecision,
@@ -236,6 +332,69 @@ export class Shield {
    *   because the attacks the regexes miss completely are exactly the ones a judge is needed for.
    */
   async scanToolResult(input: ToolResultInput): Promise<Verdict> {
+    let content = input.content;
+    const pre: Finding[] = [];
+    if (this.contextBudget !== undefined) {
+      const budget = checkContextBudget(content, this.contextBudget);
+      if (budget.decision === "block") {
+        return { decision: "block", findings: budget.findings, reasons: budget.reasons, taintSession: input.trust === "untrusted", score: combineScores(budget.findings.map((item) => item.score)) };
+      }
+      if (budget.content !== undefined) content = budget.content;
+      pre.push(...budget.findings);
+    }
+    // Untrusted HTML/SVG/Markdown: text a human cannot see (display:none, white-on-white, comments, alt text) that
+    // instructs an AI reader blocks the whole result, because the page itself is adversarial.
+    const format = input.trust === "untrusted" ? markupFormat(content) : undefined;
+    if (format !== undefined) {
+      const doc = await scanDocument({ content, format });
+      const hiddenAttack = doc.findings.filter((item) => item.ruleId.startsWith("DOC_HIDDEN_") && item.ruleId !== "DOC_HIDDEN_CONTENT" && (item.severity === "high" || item.severity === "critical"));
+      if (hiddenAttack.length > 0) {
+        return { decision: "block", findings: hiddenAttack, reasons: ["result contains hidden text that instructs the AI"], taintSession: true, score: combineScores(hiddenAttack.map((item) => item.score)) };
+      }
+    }
+    const verdict = await this.scanToolResultCore(content === input.content ? input : { ...input, content });
+    if (pre.length > 0) {
+      verdict.findings.unshift(...pre);
+      if (verdict.content === undefined && content !== input.content) verdict.content = content;
+    }
+    return verdict;
+  }
+
+  /** Screen a user's own message before the agent acts on it: direct jailbreaks and context flooding. */
+  async checkUserInput(input: { agentId: string; sessionId: string; text: string }): Promise<Verdict> {
+    const jailbreak = detectJailbreak(input.text);
+    const budget = checkContextBudget(input.text, this.contextBudget ?? {});
+    const findings = [...jailbreak.findings, ...budget.findings];
+    const decision = mergeDecision(jailbreak.decision, budget.decision);
+    return { decision, findings, reasons: [...jailbreak.reasons, ...budget.reasons], ...(budget.content === undefined ? {} : { content: budget.content }), taintSession: false, score: combineScores(findings.map((item) => item.score)) };
+  }
+
+  /**
+   * Check the agent's final answer before it is rendered: exfiltration through auto-loading images and data-carrying
+   * links is removed, and a leaked system-prompt canary, the system prompt itself, or a planted decoy blocks.
+   */
+  async checkModelOutput(input: { agentId: string; sessionId: string; text: string; format?: "markdown" | "html" | "text" }): Promise<Verdict> {
+    const allowedDomains = this.policy.exfil?.allowed_domains ?? [];
+    const sanitized = sanitizeOutput(input.text, { allowedDomains, ...(input.format === undefined ? {} : { format: input.format }) });
+    const leaks = [
+      ...(this.canaries.length > 0 ? detectCanaryLeak(input.text, this.canaries) : []),
+      ...(this.systemPrompt !== undefined ? detectPromptLeak(input.text, this.systemPrompt) : []),
+      ...(this.honeytokens?.detect(input.text) ?? []),
+    ].filter((item) => item.ruleId !== "INPUT_TRUNCATED");
+    const findings = [...sanitized.findings, ...leaks];
+    if (leaks.length > 0) {
+      return { decision: "block", findings, reasons: ["answer leaks the system prompt, a canary or a planted decoy"], taintSession: false, score: 1 };
+    }
+    return { decision: sanitized.decision, findings, reasons: sanitized.reasons, ...(sanitized.content === undefined ? {} : { content: sanitized.content }), taintSession: false, score: combineScores(findings.map((item) => item.score)) };
+  }
+
+  /** Check a write to long-term memory or a knowledge base for persistent-instruction poisoning. */
+  async checkMemoryWrite(entry: MemoryWriteInput): Promise<Verdict> {
+    const result = checkMemoryWrite(entry);
+    return { decision: result.decision, findings: result.findings, reasons: result.reasons, taintSession: false, score: combineScores(result.findings.map((item) => item.score)) };
+  }
+
+  private async scanToolResultCore(input: ToolResultInput): Promise<Verdict> {
     const truncated = input.content.length > MAX_SCAN_CHARS;
     const content = truncated ? input.content.slice(0, MAX_SCAN_CHARS) : input.content;
     const findings: Finding[] = [];

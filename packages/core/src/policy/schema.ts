@@ -1,5 +1,6 @@
 import { parse } from "yaml";
 import { z } from "zod";
+import { LoopPolicySchema, ToolGuardSchema } from "./guards.js";
 
 const ArgConstraintSchema = z.object({
   type: z.enum(["string", "number", "boolean"]),
@@ -29,6 +30,8 @@ const ToolPolicySchema = z.object({
   approval: z.enum(["required"]).optional(),
   args: z.record(z.string(), ArgConstraintSchema).optional(),
   allow_extra_args: z.boolean().optional(),
+  /** Argument guards (shell command, URL/SSRF, package install, SQL, path, payment, message) run before the call. */
+  guards: z.array(ToolGuardSchema).max(20).optional(),
 });
 
 const AgentPolicySchema = z.object({
@@ -41,6 +44,8 @@ const AgentPolicySchema = z.object({
     calls_per_minute: z.number().int().nonnegative().optional(),
     calls_per_day: z.number().int().nonnegative().optional(),
   }).optional(),
+  /** Repeated-call, ping-pong and runaway-cost detection for this agent's sessions. */
+  loop: LoopPolicySchema.optional(),
 });
 
 /** Validated policy structure used by the evaluator and shield. */
