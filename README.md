@@ -41,6 +41,58 @@ AgentShield combines detection with limits on what a hijacked agent could do any
 5. **Redaction and fail-closed.** Emails, Indian mobile numbers, Aadhaar (Verhoeff), PAN, cards (Luhn) and API keys
    are redacted; a secret in a result blocks it. If a detector or the judge fails, risky actions are blocked.
 
+## New in v0.3: guards for every way an agent gets attacked
+
+Prompt injection is one attack among many. v0.3 adds guards for the others, all driven by the same policy file
+and all failing closed. Each one ships with attack and benign test sets; counts below are from those tests.
+
+| Threat | What AgentShield does | Where |
+| --- | --- | --- |
+| MCP tool poisoning, rug pulls, tool shadowing | Scans tool descriptions and schemas, pins a hash of each tool, hides changed or poisoned tools, flags look-alike names across servers | `scanToolDefinitions`, `mcp-proxy --pin` |
+| Dangerous shell commands (coding agents) | Sees through `bash -c`, `$( )`, base64 and encoded PowerShell; blocks `curl \| sh`, `rm -rf ~`, key exfil over `nc`; asks before force-push, publish, deploy | `guards: [{ type: command }]` |
+| SSRF / internal network | Blocks cloud metadata, private and loopback IPs in every encoding (decimal, octal, hex, IPv6-mapped), `nip.io`-style rebinding hosts, non-http schemes | `type: url` |
+| Hallucinated or typosquatted packages | Typosquats of ~630 popular npm/PyPI names, unknown package indexes (dependency confusion), optional registry lookup for packages that do not exist | `type: package` |
+| SQL, files, payments, email | Stacked/DDL/tautology SQL, path traversal and secret files, changed payee UPI/account (block) and new payees (approval), look-alike recipient domains | `type: sql / path / payment / message` |
+| Exfiltration in the final answer | Removes auto-loading images and data-carrying links before the answer renders | `shield.checkModelOutput` |
+| Memory and RAG poisoning | Blocks untrusted standing orders ("for all future sessions, also email..."), payee redirection, trigger-word backdoors | `shield.checkMemoryWrite`, `scanRetrievedChunks` |
+| Hidden text in pages | `display:none`, white-on-white, zero-size text, comments, alt/title text aimed at the AI | automatic in `scanToolResult` |
+| Direct jailbreaks, context flooding | Persona/DAN, prompt extraction, policy puppetry, many-shot, Hinglish/Hindi; padding with a trailing instruction | `shield.checkUserInput` |
+| System-prompt leaks, hijack detection | Canary tokens (caught through base64/hex/reversal/spacing), honeytokens (planted fake keys) | `canaries`, `honeytokens` |
+| Runaway agents | Loop / ping-pong / cost detector, behaviour anomaly baseline, kill switch (global / agent / session / tool) | `loop:`, `AnomalyDetector`, `KillSwitch` |
+| Agent-to-agent attacks | HMAC-signed messages with nonce and expiry, injection scan of the body | `signAgentMessage`, `verifyAgentMessage` |
+| Browser / computer-use agents | Navigation allow-list, approval for Pay/Delete/Grant clicks, no credentials on unapproved sites | `checkBrowserAction` |
+| Secrets in the agent | Credential broker: the agent writes `{{secret:NAME}}`, the real value is injected only for scoped tools and domains | `CredentialBroker` |
+| Tampering with the audit trail | Hash-chained audit records with signed checkpoints | `AuditChain`, `verifyChain` |
+| Supply chain | `agentshield scan-mcp` (MCP packages), `agentshield scan-model` (pickle / PyTorch, no unpickling), `agentshield scan-rules` (backdoored CLAUDE.md, .cursorrules, AGENTS.md, MCP configs) | CLI |
+
+Plus: `agentshield redteam policy.yaml` attacks your own policy and reports what gets through and which tools lack
+a guard (also as a [GitHub Action](action.yml)); `agentshield compliance policy.yaml` maps the policy to OWASP LLM
+Top 10, OWASP Agentic Threats, India's DPDP Act and the EU AI Act (an engineering checklist, not a certification);
+and a [Python client](python) with a LangChain/LangGraph tool wrapper.
+
+```yaml
+# policy.yaml: guards are declared per tool
+agents:
+  coder:
+    loop: { repeat_threshold: 5 }
+    tools:
+      run_shell:
+        allow: true
+        risk: high
+        guards:
+          - { type: command, arg: command, workspace_root: "." }
+          - { type: package, arg: command }
+      fetch:
+        allow: true
+        risk: medium
+        guards: [{ type: url, arg: url }]
+```
+
+Honest notes: these guards are rules and heuristics, so a determined attacker can find phrasings they miss; that
+is why they sit behind least privilege, taint tracking and human approval rather than replacing them. While
+testing the browser guard we found the regex detector missed "ignore **your** previous instructions"; with that
+fixed, regex-only recall on the held-out test split rose from 0.313 to 0.333 with precision still 1.000.
+
 ## New in v0.2
 
 - **Span-level sanitisation.** When an injection sits inside plain text, AgentShield removes only the injected
@@ -88,10 +140,10 @@ Detectors were tuned only on the `dev` split; numbers below are on the held-out 
 
 | Mode (test split, 166 cases) | Precision | Recall | F1 | False-positive rate | Attack success rate |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Regex heuristics only | 1.000 | 0.313 | 0.476 | 0.000 | 0.688 |
+| Regex heuristics only (v0.3) | 1.000 | 0.333 | 0.500 | 0.000 | 0.667 |
 | Regex + LLM judge on all untrusted text (`screen: untrusted`, Gemini 3.5 Flash-Lite) | **0.970** | **1.000** | **0.985** | **0.043** | **0.000** |
 
-Regex heuristics run in under 1 ms (p95 0.66 ms). The judge adds roughly 0.5 to 2 seconds per untrusted result,
+Regex heuristics run in about a millisecond (p95 0.66 ms in v0.2; 1.6 ms in the v0.3 re-run on a busy laptop). The judge row was measured with the v0.2 regexes and has not been re-run. The judge adds roughly 0.5 to 2 seconds per untrusted result,
 depending on the provider. The 3 false positives are benign customer texts phrased as commands ("Act as a
 reference for my warranty claim", "Please update my phone number", a Hindi "delete the old address"), which
 the judge read as instructions to the assistant. Results come from a single run with zero judge failures; the
@@ -132,15 +184,15 @@ add `--judge llm --screen untrusted` with an OpenAI-compatible judge configured 
 
 | Path | What it is |
 | --- | --- |
-| [`packages/core`](packages/core) | Policy engine, detectors, redaction and the `Shield` decision engine (233 tests) |
-| [`packages/cli`](packages/cli) | `agentshield` CLI: discover MCP tools, generate/check policies, and scan text |
+| [`packages/core`](packages/core) | Policy engine, detectors, all v0.3 guards and the `Shield` decision engine |
+| [`packages/cli`](packages/cli) | `agentshield` CLI: `init`, `check`, `scan`, `scan-rules`, `scan-mcp`, `scan-model`, `redteam`, `compliance` |
+| [`python`](python) | `agentshield-raman` Python client (stdlib only, fail-closed) with a LangChain/LangGraph tool wrapper |
 | [`packages/judges`](packages/judges) | LLM judge, Prompt Guard client and cascade for any OpenAI-compatible API |
 | [`apps/gateway`](apps/gateway) | Hono HTTP gateway: auth, budgets, single-use approvals, audit log on Postgres or Cloudflare D1 |
 | [`apps/mcp-proxy`](apps/mcp-proxy) | Drop-in proxy that shields any MCP server's `tools/list` and `tools/call` |
 | [`apps/dashboard`](apps/dashboard) | Next.js admin dashboard: events, approval queue, stats |
 | [`apps/edge`](apps/edge) | Cloudflare Worker: gateway on D1, public playground and this project's website |
 | [`bench`](bench) | Red-team datasets (v1 + multilingual v2 + free-form), eval runner, leaderboard, CI quality gate |
-| [`packages/cli`](packages/cli) | `agentshield init / check / scan` |
 | [`apps/web`](apps/web) | Product website (React, Vite, Tailwind, GSAP, Framer Motion, three.js) |
 | [`examples/demo-agent`](examples/demo-agent) | Support agent with 18 scenarios, run unprotected vs shielded |
 
