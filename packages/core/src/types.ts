@@ -6,7 +6,10 @@ export type Severity = "low" | "medium" | "high" | "critical";
 
 /** A privacy-safe detector observation; messages never include matched secrets. */
 export interface Finding {
-  detector: "policy" | "injection" | "unicode" | "exfil" | "encoding" | "pii" | "secret" | "judge";
+  detector:
+    | "policy" | "injection" | "unicode" | "exfil" | "encoding" | "pii" | "secret" | "judge"
+    // v0.3 agent-threat guards
+    | "manifest" | "command" | "url" | "package" | "output" | "memory" | "loop" | "agent_message" | "document";
   ruleId: string;
   severity: Severity;
   score: number;
