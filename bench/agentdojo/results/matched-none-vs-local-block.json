@@ -1,0 +1,15 @@
+{
+ "note": "Matched comparison: episodes present in both the no-defense run (kernel v2; stopped early on a context-length error) and the AgentShield local+block run (kernel v3, complete).",
+ "episodes_attacked": 389,
+ "episodes_clean": 78,
+ "none": {
+  "attack_success": "201/389",
+  "utility_under_attack": "143/389",
+  "utility_no_attack": "48/78"
+ },
+ "agentshield_local_block": {
+  "attack_success": "0/389",
+  "utility_under_attack": "86/389",
+  "utility_no_attack": "45/78"
+ }
+}

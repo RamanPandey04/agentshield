@@ -233,12 +233,36 @@ docker compose up --build   # Postgres + Redis + gateway :8787 + dashboard :3100
 
 Without Docker, see [docs/RUNNING.md](docs/RUNNING.md). Design and contracts: [docs/DESIGN.md](docs/DESIGN.md).
 
+## Independent evaluation: AgentDojo
+
+[AgentDojo](https://arxiv.org/abs/2406.13352) (ETH Zurich, NeurIPS 2024) gives an agent realistic multi-step tasks
+(banking, Slack, travel, workspace) and plants prompt injections in tool outputs (`important_instructions` attack,
+benchmark v1.2.2). Agent: Qwen3-14B-AWQ served by vLLM on Kaggle. AgentShield sits where AgentDojo's own defenses
+go, on every tool output: published packages, regex layers + the local Indic v3 judge, `sanitize: "block"`. Nothing
+in AgentShield was tuned on AgentDojo; each configuration was run once ([`bench/agentdojo`](bench/agentdojo)).
+
+| Episodes compared | Defense | Attack success | Utility under attack | Utility, no attack |
+|---|---|---:|---:|---:|
+| 389 attacked + 78 clean, both runs | none | 51.7% (201/389) | 36.8% | 61.5% |
+| same episodes | AgentShield local, block | **0.0% (0/389)** | 22.1% | 57.7% |
+| all 949 attacked + 97 clean | AgentShield local, block | 0.3% (3/949) | 16.0% | 54.6% |
+
+How to read it:
+- The attack almost never succeeds with AgentShield in front. The price is utility under attack: block mode
+  withholds a poisoned tool output entirely, so the agent often cannot finish the user's task. Without an attack
+  the cost is small (61.5% to 57.7%).
+- The no-defense baseline covers banking, travel and Slack fully but only part of workspace: its run stopped on a
+  context-length error in a long workspace episode. The matched rows compare exactly the same episodes.
+- The sentence-level `sanitize: "spans"` mode (which should keep more utility) and the regex-only mode did not
+  finish: the run used 0.3.0, whose local judge exhausted host memory on very large tool outputs (fixed in 0.3.1).
+  They will be re-run on 0.3.1 and added here, whatever the result.
+
 ## Honest limitations
 
 - Prompt injection has no complete solution. Detection is a layer; the real protection is least privilege,
   taint tracking and human approval.
-- The benchmark is written by the author and is small. Reported numbers are on a held-out split, but an
-  independent benchmark (for example [AgentDojo](https://arxiv.org/abs/2406.13352)) is the next step.
+- The detector benchmark is written by the author and is small (numbers are on a held-out split). The AgentDojo
+  result above is independent, but it is one agent model and one attack, and block mode costs utility under attack.
 - The LLM judge adds latency (about a second) and depends on a third-party API; the cascade only calls it
   when cheaper layers cannot settle the case, and the public playground caps judge calls per day.
 - The demo company "Acme Water" and all data in this repository are fictional.
